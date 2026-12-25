@@ -11,6 +11,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.Gravity
 import android.view.KeyEvent
@@ -28,6 +29,7 @@ class ControlCenterActivity : Activity() {
     private var volumeStatusView: TextView? = null
     private var brightnessStatusView: TextView? = null
     private var audioManager: AudioManager? = null
+    private var lastActionAt = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -37,13 +39,17 @@ class ControlCenterActivity : Activity() {
 
         val scrim = FrameLayout(this).apply {
             setBackgroundColor(Color.TRANSPARENT)
-            isFocusable = true
+            isFocusable = false
+            isFocusableInTouchMode = false
+            isClickable = true
+            setOnClickListener { finish() }
         }
         val side = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.TOP
             clipChildren = false
             clipToPadding = false
+            isClickable = true
             setPadding(dp(26), dp(26), dp(26), dp(22))
         }
 
@@ -130,8 +136,11 @@ class ControlCenterActivity : Activity() {
         addAvailableTvInputs(side)
 
         addSection(side, "TV CONTROLS")
-        side.addView(actionButton("Network", "Wi-Fi and network connections") {
+        side.addView(actionButton("Wi-Fi & Network", "Manage Wi-Fi network connection") {
             openSettings(Settings.ACTION_WIFI_SETTINGS)
+        })
+        side.addView(actionButton("Bluetooth", "Pair or manage remotes, soundbars, and headphones") {
+            openSettings(Settings.ACTION_BLUETOOTH_SETTINGS)
         })
         side.addView(actionButton("Picture", "Display and picture settings") {
             openSettings(Settings.ACTION_DISPLAY_SETTINGS)
@@ -142,13 +151,13 @@ class ControlCenterActivity : Activity() {
 
         addSection(side, "SYSTEM")
         side.addView(actionButton("Check for CleanTV Updates", "Download and install signed 2.0 updates on TV") {
-            startActivity(Intent(this, UpdateActivity::class.java))
+            launchActivityDebounced(Intent(this, UpdateActivity::class.java))
         })
         side.addView(actionButton("Android TV Settings", "Open the television's system settings") {
             openSettings(Settings.ACTION_SETTINGS)
         })
-        side.addView(actionButton("Device Information", "Hardware, network, and CleanTV version details") {
-            startActivity(Intent(this, SystemInformationActivity::class.java))
+        side.addView(actionButton("Device Information", "Hardware, Wi-Fi, and CleanTV version details") {
+            launchActivityDebounced(Intent(this, SystemInformationActivity::class.java))
         })
 
         side.addView(TextView(this).apply {
@@ -182,6 +191,17 @@ class ControlCenterActivity : Activity() {
         super.onResume()
         refreshNetworkStatus()
         refreshVolumeStatus()
+    }
+
+    private fun launchActivityDebounced(intent: Intent) {
+        val now = SystemClock.uptimeMillis()
+        if (now - lastActionAt < 450L) return
+        lastActionAt = now
+        try {
+            startActivity(intent)
+        } catch (_: Exception) {
+            // Keep overlay alive if target activity cannot start.
+        }
     }
 
     private fun volumeButton(label: String, action: () -> Unit): TextView =
@@ -272,17 +292,17 @@ class ControlCenterActivity : Activity() {
             } else {
                 @Suppress("DEPRECATION")
                 val active = manager?.activeNetworkInfo?.isConnected == true
-                Triple(active, active, "NETWORK")
+                Triple(active, active, "WI-FI")
             }
         } catch (_: Exception) {
-            Triple(false, false, "NETWORK")
+            Triple(false, false, "WI-FI")
         }
 
         networkStatusView?.apply {
             text = when {
-                hasInternet -> "●  INTERNET CONNECTED  ·  $transport"
-                connected -> "●  LOCAL NETWORK ONLY  ·  NO INTERNET"
-                else -> "●  OFFLINE  ·  NO NETWORK CONNECTION"
+                hasInternet -> "●  ONLINE  ·  $transport"
+                connected -> "●  $transport CONNECTED  ·  NO INTERNET"
+                else -> "●  OFFLINE  ·  WI-FI DISCONNECTED"
             }
             setTextColor(if (hasInternet) CleanTVTheme.statusOkText else CleanTVTheme.statusWarnText)
             background = android.graphics.drawable.GradientDrawable().apply {
@@ -370,7 +390,7 @@ class ControlCenterActivity : Activity() {
             root.addView(actionButton(label, "Switch to this TV input") {
                 try {
                     val uri = TvContract.buildChannelUriForPassthroughInput(input.id)
-                    startActivity(Intent(Intent.ACTION_VIEW, uri))
+                    launchActivityDebounced(Intent(Intent.ACTION_VIEW, uri))
                     finish()
                 } catch (_: Exception) {
                     openSettings(Settings.ACTION_SETTINGS)
@@ -381,7 +401,7 @@ class ControlCenterActivity : Activity() {
 
     private fun launchXbox() {
         try {
-            startActivity(Intent(Intent.ACTION_VIEW).apply {
+            launchActivityDebounced(Intent(Intent.ACTION_VIEW).apply {
                 data = android.net.Uri.parse(
                     "content://android.media.tv/passthrough/com.mediatek.tvinput%2F.hdmi.HDMIInputService%2FHW1"
                 )
@@ -393,10 +413,19 @@ class ControlCenterActivity : Activity() {
     }
 
     private fun openSettings(action: String) {
+        val now = SystemClock.uptimeMillis()
+        if (now - lastActionAt < 450L) return
+        lastActionAt = now
         try {
             startActivity(Intent(action))
         } catch (_: Exception) {
-            if (action != Settings.ACTION_SETTINGS) openSettings(Settings.ACTION_SETTINGS)
+            if (action != Settings.ACTION_SETTINGS) {
+                try {
+                    startActivity(Intent(Settings.ACTION_SETTINGS))
+                } catch (_: Exception) {
+                    // Ignore missing settings activity.
+                }
+            }
         }
     }
 

@@ -16,7 +16,6 @@ import android.view.KeyEvent
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import java.io.File
 import java.net.Inet4Address
 import java.util.Locale
 
@@ -61,6 +60,7 @@ class SystemInformationActivity : Activity() {
         val totalStorage = storage.totalBytes
         val freeStorage = storage.availableBytes
         val ipAddress = readIpAddress()
+        val wifiDiagnostics = readWifiDiagnostics()
 
         section(root, "DEVICE")
         info(root, "Manufacturer", Build.MANUFACTURER)
@@ -95,8 +95,10 @@ class SystemInformationActivity : Activity() {
         info(root, "Available", formatBytes(freeStorage))
         info(root, "Used", formatBytes((totalStorage - freeStorage).coerceAtLeast(0)))
 
-        section(root, "NETWORK")
+        section(root, "WI-FI & NETWORK")
         info(root, "IP address", ipAddress)
+        info(root, "Wi-Fi link speed", wifiDiagnostics.first)
+        info(root, "Wi-Fi signal", wifiDiagnostics.second)
 
         section(root, "CLEANTV")
         info(root, "App version", "${CleanTVTheme.installedVersionName(this)} (Build ${CleanTVTheme.installedVersionCode(this)})")
@@ -158,6 +160,28 @@ class SystemInformationActivity : Activity() {
         } catch (_: Exception) {
             "Unavailable"
         }
+    }
+
+    private fun readWifiDiagnostics(): Pair<String, String> = try {
+        val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+        @Suppress("DEPRECATION")
+        val info = wifi?.connectionInfo
+        if (info == null || info.networkId == -1 && info.linkSpeed <= 0) {
+            "Disconnected" to "Unavailable"
+        } else {
+            val speedText = if (info.linkSpeed > 0) "${info.linkSpeed} Mbps" else "Unavailable"
+            val rssi = info.rssi
+            val signalQuality = when {
+                rssi >= -55 -> "Excellent ($rssi dBm)"
+                rssi >= -67 -> "Good ($rssi dBm)"
+                rssi >= -78 -> "Fair ($rssi dBm)"
+                rssi > -120 -> "Weak ($rssi dBm)"
+                else -> "Unavailable"
+            }
+            speedText to signalQuality
+        }
+    } catch (_: Exception) {
+        "Unavailable" to "Unavailable"
     }
 
     private fun section(root: LinearLayout, title: String) {

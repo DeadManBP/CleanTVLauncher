@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -39,6 +40,8 @@ class UpdateActivity : Activity() {
     private var latestKnown: ReleaseInfo? = null
     private var statusDetail: String = "Checking GitHub Releases…"
     private val busy = AtomicBoolean(false)
+    private val cancelled = AtomicBoolean(false)
+    private var lastActionAt = 0L
 
     private lateinit var statusCard: LinearLayout
     private lateinit var statusBadge: TextView
@@ -58,12 +61,16 @@ class UpdateActivity : Activity() {
 
         val scrim = FrameLayout(this).apply {
             setBackgroundColor(Color.TRANSPARENT)
-            isFocusable = true
+            isFocusable = false
+            isFocusableInTouchMode = false
+            isClickable = true
+            setOnClickListener { finish() }
         }
         val side = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             clipChildren = false
             clipToPadding = false
+            isClickable = true
             setPadding(dp(28), dp(26), dp(28), dp(22))
         }
 
@@ -197,13 +204,17 @@ class UpdateActivity : Activity() {
             setTextColor(Color.WHITE)
         }
         val sysDesc = TextView(this).apply {
-            text = "View Android version, IP address, and build info"
+            text = "View Android version, Wi-Fi status, and build info"
             textSize = 12f
             setTextColor(CleanTVTheme.textSecondary)
             setPadding(0, dp(2), 0, 0)
         }
         side.addView(makeCardButton(sysTitle, sysDesc) {
-            startActivity(Intent(this, SystemInformationActivity::class.java))
+            val now = SystemClock.uptimeMillis()
+            if (now - lastActionAt >= 450L) {
+                lastActionAt = now
+                startActivity(Intent(this, SystemInformationActivity::class.java))
+            }
         })
 
         side.addView(TextView(this).apply {
@@ -241,6 +252,11 @@ class UpdateActivity : Activity() {
             statusDetail = "Install permission granted. Ready to install the downloaded update."
             renderState()
         }
+    }
+
+    override fun onDestroy() {
+        cancelled.set(true)
+        super.onDestroy()
     }
 
     private fun makeCardButton(titleView: TextView, descView: TextView, action: () -> Unit): LinearLayout {
@@ -357,7 +373,7 @@ class UpdateActivity : Activity() {
             UiState.AVAILABLE -> availableRelease?.let { startDownloadAndInstall(it) }
             UiState.NEEDS_PERMISSION -> {
                 if (!AppUpdateManager.openInstallPermissionSettings(this)) {
-                    statusDetail = "Open Android TV Settings > Apps > Special app access > Install unknown apps and enable CleanTV."
+                    statusDetail = "Open Android TV Settings > Apps > Security & restrictions > Unknown sources and enable CleanTV."
                     renderState()
                 }
             }
@@ -368,6 +384,7 @@ class UpdateActivity : Activity() {
 
     private fun startCheck() {
         if (!busy.compareAndSet(false, true)) return
+        cancelled.set(false)
         state = UiState.CHECKING
         availableRelease = null
         statusDetail = "Checking GitHub Releases for CleanTV 2.0…"
@@ -376,6 +393,7 @@ class UpdateActivity : Activity() {
             val result = AppUpdateManager.checkForUpdate(this)
             runOnUiThread {
                 busy.set(false)
+                if (isFinishing || isDestroyed || cancelled.get()) return@runOnUiThread
                 when (result) {
                     is UpdateCheckResult.UpdateAvailable -> {
                         availableRelease = result.release
@@ -395,7 +413,7 @@ class UpdateActivity : Activity() {
                     }
                     is UpdateCheckResult.Error -> {
                         state = UiState.ERROR
-                        statusDetail = "${result.message}. Make sure the TV is connected to the internet."
+                        statusDetail = "${result.message}. Make sure the TV is connected to Wi-Fi."
                     }
                 }
                 renderState()
@@ -405,13 +423,15 @@ class UpdateActivity : Activity() {
 
     private fun startDownloadAndInstall(release: ReleaseInfo) {
         if (!busy.compareAndSet(false, true)) return
+        cancelled.set(false)
         state = UiState.DOWNLOADING
         statusDetail = "Starting download of ${release.assetName}…"
         renderState()
         Thread {
             try {
-                AppUpdateManager.downloadReleaseApk(this, release) { downloaded, total ->
+                AppUpdateManager.downloadReleaseApk(this, release, cancelled) { downloaded, total ->
                     runOnUiThread {
+                        if (isFinishing || isDestroyed || cancelled.get()) return@runOnUiThread
                         val pct = if (total > 0) ((downloaded * 100) / total).toInt().coerceIn(0, 100) else -1
                         statusDetail = if (pct >= 0) {
                             "Downloading ${release.assetName}… $pct% (${formatMb(downloaded)} / ${formatMb(total)})"
@@ -423,11 +443,14 @@ class UpdateActivity : Activity() {
                 }
                 runOnUiThread {
                     busy.set(false)
-                    launchInstaller()
+                    if (!isFinishing && !isDestroyed && !cancelled.get()) {
+                        launchInstaller()
+                    }
                 }
             } catch (e: Exception) {
                 runOnUiThread {
                     busy.set(false)
+                    if (isFinishing || isDestroyed || cancelled.get()) return@runOnUiThread
                     state = UiState.ERROR
                     statusDetail = "Download failed: ${e.message ?: "Network error"}"
                     renderState()
@@ -462,6 +485,7 @@ class UpdateActivity : Activity() {
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_ESCAPE) {
+            cancelled.set(true)
             finish()
             return true
         }
@@ -470,6 +494,7 @@ class UpdateActivity : Activity() {
 
     @Deprecated("Back closes the update panel")
     override fun onBackPressed() {
+        cancelled.set(true)
         finish()
     }
 

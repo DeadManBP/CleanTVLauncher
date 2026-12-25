@@ -278,7 +278,7 @@
             android:focusable="true"
             android:gravity="center"
             android:nextFocusLeft="@id/media_play_pause"
-            android:nextFocusRight="@id/media_next"
+            android:nextFocusRight="@id/weather_widget"
             android:text="▶▶"
             android:textColor="#FFFFFF"
             android:textSize="12sp" />
@@ -290,14 +290,16 @@
         android:layout_height="104dp"
         android:layout_alignParentBottom="true"
         android:layout_centerHorizontal="true"
+        android:layout_marginStart="36dp"
+        android:layout_marginEnd="36dp"
         android:layout_marginBottom="70dp"
         android:background="@drawable/dock_pill"
         android:clipChildren="false"
         android:clipToPadding="false"
         android:fillViewport="true"
-        android:paddingStart="16dp"
+        android:paddingStart="20dp"
         android:paddingTop="10dp"
-        android:paddingEnd="16dp"
+        android:paddingEnd="20dp"
         android:paddingBottom="10dp"
         android:scrollbars="none">
 

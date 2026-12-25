@@ -11,6 +11,8 @@ import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.view.Gravity
 import android.view.KeyEvent
@@ -23,9 +25,8 @@ import android.widget.TextView
 
 /**
  * CleanTV App Drawer 2.0.
- * Category filters, favourites, recent launches and a DPAD-first grid.
- * Kept dependency-free: plain LinearLayouts avoid the TV GridView centre-key
- * issue and keep builds lean.
+ * Category filters, favourites, recent launches, DPAD-first grid, and Menu / long-press
+ * app quick actions.
  */
 class AppDrawerActivity : Activity() {
 
@@ -45,6 +46,7 @@ class AppDrawerActivity : Activity() {
     private lateinit var kicker: TextView
     private lateinit var filterRow: LinearLayout
     private lateinit var drawerPanel: View
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -71,6 +73,11 @@ class AppDrawerActivity : Activity() {
         allApps = loadLaunchableApps(packageManager, packageName)
         buildFilters()
         renderApps(focusFirst = currentFocus == null)
+    }
+
+    override fun onDestroy() {
+        mainHandler.removeCallbacksAndMessages(null)
+        super.onDestroy()
     }
 
     private fun applyDrawerTheme() {
@@ -175,7 +182,7 @@ class AppDrawerActivity : Activity() {
             Filter.RECENT -> "RECENTLY USED"
             else -> activeFilter.title
         }
-        subtitle.text = "${filtered.size} apps  •  ${visibleApps.size} visible"
+        subtitle.text = "${filtered.size} apps  •  ${visibleApps.size} visible  •  Hold OK or press Menu for options"
         if (entries.isEmpty()) {
             val empty = TextView(this).apply {
                 text = if (activeFilter == Filter.RECENT) "Apps you launch will appear here."
@@ -226,6 +233,7 @@ class AppDrawerActivity : Activity() {
                     setTextColor(if (isUtility) Color.rgb(255, 224, 130) else Color.WHITE)
                 }
                 tile.contentDescription = app.label
+                tile.tag = app
                 tile.isFocusable = true
                 tile.isFocusableInTouchMode = true
                 val params = LinearLayout.LayoutParams(
@@ -237,17 +245,57 @@ class AppDrawerActivity : Activity() {
                 params.bottomMargin = dp(6)
                 tile.layoutParams = params
 
+                var longPressHandled = false
+                val longPressRunnable = Runnable {
+                    longPressHandled = true
+                    openAppActions(app)
+                }
+
                 tile.setOnClickListener { launchApp(app) }
-                tile.setOnKeyListener { _, keyCode, event ->
-                    if ((keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
-                                keyCode == KeyEvent.KEYCODE_ENTER) &&
-                        event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
-                    ) {
-                        launchApp(app)
+                if (!isUtility) {
+                    tile.setOnLongClickListener {
+                        mainHandler.removeCallbacks(longPressRunnable)
+                        longPressHandled = true
+                        openAppActions(app)
                         true
-                    } else false
+                    }
+                }
+                tile.setOnKeyListener { view, keyCode, event ->
+                    if (keyCode == KeyEvent.KEYCODE_MENU && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && !isUtility) {
+                        openAppActions(app)
+                        return@setOnKeyListener true
+                    }
+                    if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) {
+                        when (event.action) {
+                            KeyEvent.ACTION_DOWN -> {
+                                if (event.repeatCount == 0) {
+                                    longPressHandled = false
+                                    view.isPressed = true
+                                    if (!isUtility) {
+                                        mainHandler.postDelayed(longPressRunnable, 550L)
+                                    } else {
+                                        launchApp(app)
+                                    }
+                                }
+                                return@setOnKeyListener true
+                            }
+                            KeyEvent.ACTION_UP -> {
+                                mainHandler.removeCallbacks(longPressRunnable)
+                                view.isPressed = false
+                                if (!isUtility && !longPressHandled && !event.isCanceled) {
+                                    launchApp(app)
+                                }
+                                return@setOnKeyListener true
+                            }
+                        }
+                    }
+                    false
                 }
                 tile.onFocusChangeListener = View.OnFocusChangeListener { view, focused ->
+                    if (!focused) {
+                        mainHandler.removeCallbacks(longPressRunnable)
+                        view.isPressed = false
+                    }
                     val scale = if (focused) 1.06f else 1f
                     view.animate().scaleX(scale).scaleY(scale).setDuration(125).start()
                     view.elevation = if (focused) dp(7).toFloat() else 0f
@@ -275,6 +323,16 @@ class AppDrawerActivity : Activity() {
         }
         val focusTarget = restoreTile ?: if (focusFirst) firstTile else null
         focusTarget?.post { focusTarget.requestFocus() }
+    }
+
+    private fun openAppActions(app: AppEntry) {
+        if (app.packageName == "ca.cleantvlauncher.favourites") return
+        AppActionsDialog.show(
+            this,
+            app,
+            onLaunch = { launchApp(app) },
+            onChanged = { renderApps(focusFirst = false) }
+        )
     }
 
     /** Draw a consistent CleanTV monogram for apps with generic system icons. */
@@ -325,7 +383,6 @@ class AppDrawerActivity : Activity() {
         try {
             startActivity(app.launch)
             recordAppLaunch(this, app.packageName)
-            // Keep returning from an app going straight Home, except when opening Edit Favourites.
             if (app.packageName != "ca.cleantvlauncher.favourites") {
                 finish()
             }
@@ -335,6 +392,13 @@ class AppDrawerActivity : Activity() {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_MENU && event?.repeatCount == 0) {
+            val focusedApp = currentFocus?.tag as? AppEntry
+            if (focusedApp != null && focusedApp.packageName != "ca.cleantvlauncher.favourites") {
+                openAppActions(focusedApp)
+                return true
+            }
+        }
         if (keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_ESCAPE) {
             finish()
             return true

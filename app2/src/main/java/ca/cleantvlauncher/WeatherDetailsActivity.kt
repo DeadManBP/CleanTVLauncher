@@ -1,6 +1,8 @@
 package ca.cleantvlauncher
 
 import android.app.Activity
+import android.graphics.Color
+import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
 import android.text.Html
@@ -16,22 +18,32 @@ import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Right-side ECCC weather detail overlay. */
 class WeatherDetailsActivity : Activity() {
     private lateinit var content: LinearLayout
     private lateinit var status: TextView
+    private lateinit var refreshCard: LinearLayout
+    private val loading = AtomicBoolean(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         window.setDimAmount(0.58f)
         window.setBackgroundDrawableResource(android.R.color.transparent)
-        val scrim = FrameLayout(this)
+        val scrim = FrameLayout(this).apply {
+            setBackgroundColor(Color.TRANSPARENT)
+            isFocusable = false
+            isFocusableInTouchMode = false
+            isClickable = true
+            setOnClickListener { finish() }
+        }
         val side = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             clipChildren = false
             clipToPadding = false
+            isClickable = true
             setPadding(dp(26), dp(26), dp(26), dp(22))
             background = CleanTVTheme.overlaySheetDrawable(this@WeatherDetailsActivity, leftCornerDp = 22, alphaPercent = 96)
             elevation = dp(18).toFloat()
@@ -46,13 +58,49 @@ class WeatherDetailsActivity : Activity() {
             letterSpacing = 0.10f
         })
         status = label("Loading latest conditions…", CleanTVTheme.textSecondary, 12f, false)
-        status.setPadding(0, dp(10), 0, dp(12))
+        status.setPadding(0, dp(10), 0, dp(10))
         side.addView(status)
+
+        refreshCard = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            isFocusable = true
+            isFocusableInTouchMode = true
+            isClickable = true
+            setPadding(dp(14), dp(9), dp(14), dp(9))
+            background = CleanTVTheme.cardDrawable(this@WeatherDetailsActivity, focused = false, radiusDp = 10)
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) }
+            setOnFocusChangeListener { view, hasFocus ->
+                view.background = CleanTVTheme.cardDrawable(this@WeatherDetailsActivity, focused = hasFocus, radiusDp = 10)
+                view.animate().scaleX(if (hasFocus) 1.02f else 1f)
+                    .scaleY(if (hasFocus) 1.02f else 1f)
+                    .setDuration(110)
+                    .start()
+            }
+            setOnClickListener { loadWeatherDetails() }
+            setOnKeyListener { _, keyCode, event ->
+                if ((keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) &&
+                    event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
+                ) {
+                    loadWeatherDetails()
+                    true
+                } else false
+            }
+        }
+        refreshCard.addView(label("Refresh forecast", Color.WHITE, 14f, true).apply {
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        })
+        refreshCard.addView(label("ECCC LIVE", CleanTVTheme.accentColor(this), 11f, true).apply {
+            letterSpacing = 0.08f
+        })
+        side.addView(refreshCard)
+
         val scroll = ScrollView(this).apply {
             isFillViewport = true
             isFocusable = false
             clipChildren = false
             clipToPadding = false
+            isVerticalScrollBarEnabled = false
         }
         content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -69,6 +117,7 @@ class WeatherDetailsActivity : Activity() {
         val width = minOf(dp(560), (resources.displayMetrics.widthPixels * 0.44f).toInt())
         scrim.addView(side, FrameLayout.LayoutParams(width, -1, Gravity.END))
         setContentView(scrim)
+        refreshCard.post { refreshCard.requestFocus() }
         loadWeatherDetails()
     }
 
@@ -81,6 +130,8 @@ class WeatherDetailsActivity : Activity() {
         }
 
     private fun loadWeatherDetails() {
+        if (!loading.compareAndSet(false, true)) return
+        status.text = "Refreshing latest conditions…"
         Thread {
             try {
                 val page = fetchText("https://weather.gc.ca/en/location/index.html?coords=44.597,-75.686")
@@ -96,6 +147,8 @@ class WeatherDetailsActivity : Activity() {
                 val days = dayPattern.findAll(forecast).take(5).map { it.groupValues[1] to it.groupValues[2].trim() }.toList()
                 val hourlyRows = parseHourlyRows(hourlyHtml).take(8)
                 runOnUiThread {
+                    loading.set(false)
+                    if (isFinishing || isDestroyed) return@runOnUiThread
                     content.removeAllViews()
                     status.text = "Updated " + SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date())
                     addSection("CURRENT CONDITIONS")
@@ -109,12 +162,16 @@ class WeatherDetailsActivity : Activity() {
                     addSection("5-DAY OUTLOOK")
                     if (days.isEmpty()) addMetric("Forecast", "Not available right now")
                     days.forEachIndexed { index, item -> addMetric("DAY " + (index + 1), item.first + "°  ·  " + item.second) }
-                    content.post { content.getChildAt(1)?.requestFocus() }
+                    if (currentFocus == null) {
+                        content.post { (content.getChildAt(1) ?: refreshCard).requestFocus() }
+                    }
                 }
             } catch (e: Exception) {
                 android.util.Log.e("CleanTVWeather", "Expanded forecast failed", e)
                 val cached = WeatherCache.load(this)
                 runOnUiThread {
+                    loading.set(false)
+                    if (isFinishing || isDestroyed) return@runOnUiThread
                     content.removeAllViews()
                     if (cached != null) {
                         status.text = "Offline · " + WeatherCache.staleLabel(cached.savedAt)
@@ -123,13 +180,13 @@ class WeatherDetailsActivity : Activity() {
                         addMetric("Condition", cached.condition)
                         addMetric("Forecast", cached.highLow)
                         addSection("CONNECTION STATUS")
-                        addMetric("Weather service", "Unavailable. Showing saved information.")
+                        addMetric("Weather service", "Unavailable. Select Refresh forecast once Wi-Fi connects.")
                     } else {
-                        status.text = "Weather details unavailable. Check connection and try again."
+                        status.text = "Weather details unavailable. Check Wi-Fi and select Refresh forecast."
                         addSection("NO SAVED WEATHER")
-                        addMetric("Weather service", "Connect to the internet to load current conditions.")
+                        addMetric("Weather service", "Connect to Wi-Fi and select Refresh forecast above.")
                     }
-                    content.post { content.getChildAt(1)?.requestFocus() }
+                    refreshCard.post { refreshCard.requestFocus() }
                 }
             }
         }.start()
@@ -153,7 +210,7 @@ class WeatherDetailsActivity : Activity() {
             requestMethod = "GET"
             connectTimeout = 12000
             readTimeout = 12000
-            setRequestProperty("User-Agent", "CleanTVLauncher/2.0 (Android TV)")
+            setRequestProperty("User-Agent", "CleanTVLauncher/2.1 (Android TV)")
             setRequestProperty("Accept", "text/html")
         }
         return try { connection.inputStream.bufferedReader().use { it.readText() } }
@@ -165,7 +222,7 @@ class WeatherDetailsActivity : Activity() {
             requestMethod = "GET"
             connectTimeout = 12000
             readTimeout = 12000
-            setRequestProperty("User-Agent", "CleanTVLauncher/2.0 (Android TV)")
+            setRequestProperty("User-Agent", "CleanTVLauncher/2.1 (Android TV)")
             setRequestProperty("Accept", "text/html")
         }
         return try {
@@ -207,7 +264,7 @@ class WeatherDetailsActivity : Activity() {
         text = value
         textSize = size
         setTextColor(color)
-        typeface = android.graphics.Typeface.create("sans-serif-condensed", if (bold) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+        typeface = Typeface.create("sans-serif-condensed", if (bold) Typeface.BOLD else Typeface.NORMAL)
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {

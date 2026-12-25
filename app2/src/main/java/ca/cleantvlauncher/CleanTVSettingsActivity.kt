@@ -4,7 +4,10 @@ import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
+import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
+import android.provider.Settings
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -21,6 +24,7 @@ class CleanTVSettingsActivity : Activity() {
 
     private val prefs by lazy { getSharedPreferences(CleanTVTheme.PREFS_NAME, MODE_PRIVATE) }
     private var awaitingHomeSelection = false
+    private var lastNavigationAt = 0L
     private lateinit var root: LinearLayout
     private lateinit var scroll: ScrollView
 
@@ -35,6 +39,7 @@ class CleanTVSettingsActivity : Activity() {
             gravity = Gravity.TOP
             clipChildren = false
             clipToPadding = false
+            isClickable = true
             setPadding(dp(38), dp(26), dp(38), dp(32))
             isFocusable = false
         }
@@ -52,7 +57,10 @@ class CleanTVSettingsActivity : Activity() {
 
         val scrim = FrameLayout(this).apply {
             setBackgroundColor(Color.TRANSPARENT)
-            isFocusable = true
+            isFocusable = false
+            isFocusableInTouchMode = false
+            isClickable = true
+            setOnClickListener { finish() }
         }
         val panelWidth = minOf(dp(820), (resources.displayMetrics.widthPixels * 0.58f).toInt())
         scrim.addView(
@@ -68,6 +76,17 @@ class CleanTVSettingsActivity : Activity() {
         if (awaitingHomeSelection) {
             awaitingHomeSelection = false
             renderSettings(focusTag = "default-home")
+        }
+    }
+
+    private fun launchSubActivity(intent: Intent) {
+        val now = SystemClock.uptimeMillis()
+        if (now - lastNavigationAt < 450L) return
+        lastNavigationAt = now
+        try {
+            startActivity(intent)
+        } catch (_: Exception) {
+            // Keep settings open if target screen is unavailable.
         }
     }
 
@@ -255,14 +274,14 @@ class CleanTVSettingsActivity : Activity() {
 
         addSection("05  /  APP MANAGEMENT", "Choose what appears and arrange your home dock")
         addRow("hide-apps", "Hide / show apps", "Keep unwanted apps out of the App Drawer without uninstalling") {
-            startActivity(Intent(this, HiddenAppsActivity::class.java))
+            launchSubActivity(Intent(this, HiddenAppsActivity::class.java))
         }
         addRow("edit-favourites", "Rearrange dock tiles", "Add favourites, remove them or move them up and down") {
-            startActivity(Intent(this, FavoritesActivity::class.java))
+            launchSubActivity(Intent(this, FavoritesActivity::class.java))
         }
 
         addSection("06  /  MEDIA", "Allow CleanTV to identify active playback sessions")
-        val mediaAccessEnabled = android.provider.Settings.Secure.getString(
+        val mediaAccessEnabled = Settings.Secure.getString(
             contentResolver, "enabled_notification_listeners"
         )?.contains(packageName) == true
         addRow(
@@ -273,8 +292,13 @@ class CleanTVSettingsActivity : Activity() {
             badge = if (mediaAccessEnabled) "ENABLED" else "OFF",
             active = mediaAccessEnabled
         ) {
+            val action = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1) {
+                Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS
+            } else {
+                "android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"
+            }
             try {
-                startActivity(Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                startActivity(Intent(action))
             } catch (_: Exception) {
                 android.widget.Toast.makeText(this, "Notification access settings are unavailable on this TV.", android.widget.Toast.LENGTH_LONG).show()
             }
@@ -287,7 +311,7 @@ class CleanTVSettingsActivity : Activity() {
             "Download and install new CleanTV 2.0 releases directly on your TV",
             badge = "v${CleanTVTheme.installedVersionName(this)} · B${CleanTVTheme.installedVersionCode(this)}"
         ) {
-            startActivity(Intent(this, UpdateActivity::class.java))
+            launchSubActivity(Intent(this, UpdateActivity::class.java))
         }
         val isDefaultHome = HomeIntegrationManager.isDefaultHome(this)
         addRow(
@@ -309,11 +333,7 @@ class CleanTVSettingsActivity : Activity() {
             }
         }
         addRow("android-settings", "Android TV Settings", "Open the television's system settings") {
-            try {
-                startActivity(Intent(android.provider.Settings.ACTION_SETTINGS))
-            } catch (_: Exception) {
-                // Some TV builds do not expose the generic settings activity.
-            }
+            launchSubActivity(Intent(Settings.ACTION_SETTINGS))
         }
 
         root.addView(TextView(this).apply {
@@ -447,6 +467,9 @@ class CleanTVSettingsActivity : Activity() {
     }
 
     private fun chooseWallpaper() {
+        val now = SystemClock.uptimeMillis()
+        if (now - lastNavigationAt < 450L) return
+        lastNavigationAt = now
         startActivityForResult(Intent(this, WallpaperBrowserActivity::class.java), REQUEST_WALLPAPER)
     }
 

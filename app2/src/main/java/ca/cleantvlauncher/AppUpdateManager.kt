@@ -11,6 +11,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.atomic.AtomicBoolean
 
 data class ReleaseInfo(
     val tagName: String,
@@ -42,7 +43,7 @@ sealed class InstallTriggerResult {
 object AppUpdateManager {
 
     private const val RELEASES_API =
-        "https://api.github.com/repos/DeadManBP/CleanTVLauncher/releases?per_page=20"
+        "https://api.github.com/repos/DeadManBP/CleanTVLauncher/releases?per_page=50"
     private const val DEV_ASSET_NAME = "CleanTV-2.0-dev-signed.apk"
     private const val RELEASE_ASSET_NAME = "CleanTV-2.0-release-signed.apk"
 
@@ -53,7 +54,7 @@ object AppUpdateManager {
         File(updatesDir(context), "cleantv-update.apk")
 
     fun clearCachedApks(context: Context) {
-        updatesDir(context).listFiles()?.forEach { it.delete() }
+        File(context.cacheDir, "updates").listFiles()?.forEach { it.delete() }
     }
 
     fun checkForUpdate(context: Context): UpdateCheckResult {
@@ -61,24 +62,32 @@ object AppUpdateManager {
         val isDevFlavor = context.packageName.endsWith(".dev")
         return try {
             val json = fetchString(RELEASES_API)
-            val releases = JSONArray(json)
-            var newestMatching: ReleaseInfo? = null
-            for (i in 0 until releases.length()) {
-                val obj = releases.optJSONObject(i) ?: continue
-                if (obj.optBoolean("draft", false) || obj.optBoolean("prerelease", false)) continue
-                val parsed = parseCleanTv2Release(obj, isDevFlavor) ?: continue
-                if (newestMatching == null || parsed.versionCode > newestMatching.versionCode) {
-                    newestMatching = parsed
-                }
-            }
-            when {
-                newestMatching == null -> UpdateCheckResult.UpToDate(null, installedCode)
-                newestMatching.versionCode > installedCode ->
-                    UpdateCheckResult.UpdateAvailable(newestMatching, installedCode)
-                else -> UpdateCheckResult.UpToDate(newestMatching, installedCode)
-            }
+            findLatestUpdateFromJson(json, installedCode, isDevFlavor)
         } catch (e: Exception) {
             UpdateCheckResult.Error(e.message ?: "Unable to reach GitHub Releases")
+        }
+    }
+
+    internal fun findLatestUpdateFromJson(
+        releasesJson: String,
+        installedCode: Long,
+        isDevFlavor: Boolean
+    ): UpdateCheckResult {
+        val releases = JSONArray(releasesJson)
+        var newestMatching: ReleaseInfo? = null
+        for (i in 0 until releases.length()) {
+            val obj = releases.optJSONObject(i) ?: continue
+            if (obj.optBoolean("draft", false) || obj.optBoolean("prerelease", false)) continue
+            val parsed = parseCleanTv2Release(obj, isDevFlavor) ?: continue
+            if (newestMatching == null || parsed.versionCode > newestMatching.versionCode) {
+                newestMatching = parsed
+            }
+        }
+        return when {
+            newestMatching == null -> UpdateCheckResult.UpToDate(null, installedCode)
+            newestMatching.versionCode > installedCode ->
+                UpdateCheckResult.UpdateAvailable(newestMatching, installedCode)
+            else -> UpdateCheckResult.UpToDate(newestMatching, installedCode)
         }
     }
 
@@ -132,7 +141,7 @@ object AppUpdateManager {
         return fallback
     }
 
-    private fun extractVersionCode(tag: String, body: String): Long? {
+    internal fun extractVersionCode(tag: String, body: String): Long? {
         Regex("versionCode\\s*[:=]?\\s*(\\d+)", RegexOption.IGNORE_CASE)
             .find(body)?.groupValues?.get(1)?.toLongOrNull()?.let { return it }
         if (tag.startsWith("v2", ignoreCase = true) || tag.contains("2.0", ignoreCase = true)) {
@@ -144,6 +153,7 @@ object AppUpdateManager {
     fun downloadReleaseApk(
         context: Context,
         release: ReleaseInfo,
+        cancelled: AtomicBoolean = AtomicBoolean(false),
         onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit
     ): File {
         clearCachedApks(context)
@@ -155,6 +165,7 @@ object AppUpdateManager {
         try {
             var redirects = 0
             while (true) {
+                if (cancelled.get()) throw InterruptedException("Download cancelled")
                 if (!currentUrl.startsWith("https://")) {
                     throw IllegalStateException("Refusing non-HTTPS download URL")
                 }
@@ -193,6 +204,7 @@ object AppUpdateManager {
                     val buffer = ByteArray(16 * 1024)
                     var lastReport = 0L
                     while (true) {
+                        if (cancelled.get()) throw InterruptedException("Download cancelled")
                         val read = input.read(buffer)
                         if (read < 0) break
                         output.write(buffer, 0, read)
