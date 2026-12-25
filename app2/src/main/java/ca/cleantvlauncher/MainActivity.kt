@@ -2,11 +2,10 @@ package ca.cleantvlauncher
 
 import android.Manifest
 import android.app.Activity
-import android.content.Context
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.content.pm.ResolveInfo
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -15,100 +14,67 @@ import android.graphics.ColorMatrixColorFilter
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.media.MediaMetadata
+import android.media.session.MediaController
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
+import android.net.TrafficStats
+import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.net.TrafficStats
-import android.media.session.MediaSessionManager
-import android.media.session.MediaController
-import android.media.session.PlaybackState
-import android.media.MediaMetadata
-import android.provider.Settings
+import android.text.Html
 import android.util.TypedValue
 import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.RelativeLayout
 import android.widget.TextView
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.net.HttpURLConnection
-import java.net.URL
-import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Clean TV v2 — tvOS-style apps-only Android TV launcher.
- * Full-screen wallpaper, big clock + date top-left, a hero area showing the
- * focused app's banner art, and a bottom-centred dock of app icons.
- * No rows, no recommendations, no ads, no network use at all.
- *
- * Kept from v1.3: <queries> for LAUNCHER + LEANBACK_LAUNCHER, disabled apps
- * skipped, live clock, Settings tile, gunmetal gradient wallpaper + custom
- * cleantv-wallpaper.jpg/.png.
- *
- * v2.3: the dock is a plain horizontal LinearLayout of real focusable tiles
- * (inside a HorizontalScrollView), NOT a GridView — a GridView swallows a
- * short DPAD_CENTER press, which is why v2.0–v2.2 all needed a long press.
- *
- * v2.5: an app drawer. A grid tile at the end of the dock (then Settings,
- * like the launcher in Brian's video) opens AppDrawerActivity, a
- * full-screen grid of every app. The drawer is plain LinearLayout rows in
- * a ScrollView — never a GridView, for the same centre-press reason, and
- * never a RecyclerView either: adding that dependency failed runs 31–38
- * at the build step, so the drawer was rewritten dependency-free.
- *
- * v2.6: the dock only shows Brian's favourites (TiviMate, Play Store,
- * Settings, in that order). Everything else lives in the drawer.
- *
- * v2.7: the dock sits in a frosted-glass pill (like the launcher in
- * Brian's video) and the app tiles are wide banner tiles; the grid and
- * Settings tiles stay small square icons at the end of the pill.
- *
- * v2.8: darker pill, the dock row sits in the vertical centre of the
- * screen, tiles grow Apple TV style when focused (1.25x + a lift), and
- * the favourites are editable on the TV: the drawer has an
- * "Edit favourites" tile that opens FavoritesActivity, where Brian can
- * star apps into the dock and reorder them with up/down buttons.
- * The dock order is stored in SharedPreferences; the clock stays top-left.
- *
- * v2.9: the v2.8 centred dock overlapped the hero — the screen is only
- * 540dp tall (density 2.0), so the 230dp hero ran to ~70% of the screen.
- * Hero shrunk to 128dp and the dock nudged down, so the two clear.
- *
- * v2.10: the dock still read as top-half, so it moved further down — its
- * centre now sits just below the middle of the screen (~320dp of 540).
- *
- * v2.11: the favourites editor opened with nothing focused, so centre
- * presses went nowhere and no edit ever landed (the dock never moved).
- * The editor now focuses the first star on open.
+ * Full-screen wallpaper, big clock + date top-left, weather & network stack
+ * top-right, a cohesive hero card showing the focused app's art, and a
+ * frosted bottom dock of favourite apps + system quick tiles.
  */
 class MainActivity : Activity() {
 
     private lateinit var dock: LinearLayout
+    private lateinit var dockScroll: View
     private lateinit var clock: TextView
     private lateinit var dateView: TextView
     private lateinit var heroBanner: ImageView
     private lateinit var heroLabel: TextView
+    private lateinit var heroKicker: TextView
+    private lateinit var heroDot: View
     private lateinit var heroCard: View
     private lateinit var wallpaperView: ImageView
     private lateinit var wallpaperDim: View
+    private lateinit var weatherWidget: View
     private lateinit var weatherIcon: TextView
     private lateinit var weatherTemp: TextView
     private lateinit var weatherCondition: TextView
     private lateinit var weatherHighLow: TextView
     private lateinit var networkSpeed: TextView
+    private lateinit var nowPlayingPanel: View
     private lateinit var nowPlayingView: TextView
     private lateinit var mediaPrevious: TextView
     private lateinit var mediaPlayPause: TextView
     private lateinit var mediaNext: TextView
     private var mediaSessionManager: MediaSessionManager? = null
     private var activeMediaController: MediaController? = null
+    private var lastFocusedDockPkg: String? = null
     private var lastRxBytes = TrafficStats.getTotalRxBytes()
     private var lastTxBytes = TrafficStats.getTotalTxBytes()
     private var lastNetworkSampleAt = SystemClock.elapsedRealtime()
@@ -144,7 +110,7 @@ class MainActivity : Activity() {
     }
 
     private fun applyClockAndDateOptions() {
-        val prefs = getSharedPreferences("clean_tv_prefs", MODE_PRIVATE)
+        val prefs = getSharedPreferences(CleanTVTheme.PREFS_NAME, MODE_PRIVATE)
         val now = Date()
         clock.visibility = if (prefs.getBoolean("show_clock", true)) View.VISIBLE else View.GONE
         dateView.visibility = if (prefs.getBoolean("show_date", true)) View.VISIBLE else View.GONE
@@ -163,29 +129,58 @@ class MainActivity : Activity() {
         }
         val dateSize = when (prefs.getString("clock_size", "standard")) {
             "compact" -> 14f
-            "large" -> 21f
-            else -> 18f
+            "large" -> 20f
+            else -> 17f
         }
         clock.setTextSize(TypedValue.COMPLEX_UNIT_SP, clockSize)
         dateView.setTextSize(TypedValue.COMPLEX_UNIT_SP, dateSize)
     }
 
+    private fun applyThemeSurfaces() {
+        val accent = CleanTVTheme.accentColor(this)
+        heroCard.background = CleanTVTheme.glassPanelDrawable(this, radiusDp = 22, focused = false)
+        heroKicker.setTextColor(accent)
+        heroDot.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(accent)
+        }
+        weatherWidget.background = CleanTVTheme.glassPanelDrawable(this, radiusDp = 18, focused = weatherWidget.hasFocus())
+        networkSpeed.background = CleanTVTheme.glassPanelDrawable(this, radiusDp = 14, focused = false)
+        nowPlayingPanel.background = CleanTVTheme.glassPanelDrawable(this, radiusDp = 16, focused = false)
+        dockScroll.background = CleanTVTheme.dockPillDrawable(this)
+        listOf(mediaPrevious, mediaPlayPause, mediaNext).forEach { control ->
+            control.background = CleanTVTheme.cardDrawable(this, control.hasFocus(), radiusDp = 10)
+        }
+    }
+
     private fun applyHomeLayoutOptions() {
-        val prefs = getSharedPreferences("clean_tv_prefs", MODE_PRIVATE)
-        heroCard.visibility = if (prefs.getBoolean("hero_visible", true)) View.VISIBLE else View.GONE
+        val prefs = getSharedPreferences(CleanTVTheme.PREFS_NAME, MODE_PRIVATE)
+        val heroVisible = prefs.getBoolean("hero_visible", true)
+        heroCard.visibility = if (heroVisible) View.VISIBLE else View.GONE
         val heroSize = prefs.getString("hero_size", "standard") ?: "standard"
         val (widthDp, heightDp) = when (heroSize) {
-            "compact" -> 300 to 142
-            "large" -> 380 to 182
-            else -> 340 to 162
+            "compact" -> 310 to 144
+            "large" -> 390 to 184
+            else -> 350 to 164
         }
-        heroCard.layoutParams = (heroCard.layoutParams as android.widget.RelativeLayout.LayoutParams).apply {
+        heroCard.layoutParams = (heroCard.layoutParams as RelativeLayout.LayoutParams).apply {
             width = dp(widthDp)
             height = dp(heightDp)
         }
         heroBanner.layoutParams = (heroBanner.layoutParams as LinearLayout.LayoutParams).apply {
-            width = dp(widthDp - 44)
-            height = dp(heightDp - 74)
+            width = dp(widthDp - 52)
+            height = dp(heightDp - 78)
+        }
+        nowPlayingPanel.layoutParams = (nowPlayingPanel.layoutParams as RelativeLayout.LayoutParams).apply {
+            if (heroVisible) {
+                removeRule(RelativeLayout.ALIGN_PARENT_TOP)
+                addRule(RelativeLayout.BELOW, R.id.hero_card)
+                topMargin = dp(10)
+            } else {
+                removeRule(RelativeLayout.BELOW)
+                addRule(RelativeLayout.ALIGN_PARENT_TOP)
+                topMargin = dp(42)
+            }
         }
         positionDockConsistently()
     }
@@ -195,10 +190,13 @@ class MainActivity : Activity() {
         setContentView(R.layout.activity_main)
         initializeAppDiscovery(this)
         dock = findViewById(R.id.app_dock)
+        dockScroll = findViewById(R.id.dock_scroll)
         clock = findViewById(R.id.clock)
         dateView = findViewById(R.id.date)
         heroBanner = findViewById(R.id.hero_banner)
         heroLabel = findViewById(R.id.hero_label)
+        heroKicker = findViewById(R.id.hero_kicker)
+        heroDot = findViewById(R.id.hero_dot)
         heroCard = findViewById(R.id.hero_card)
         // Match the industrial CleanTV typography across the home screen.
         clock.typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
@@ -209,32 +207,34 @@ class MainActivity : Activity() {
         heroLabel.letterSpacing = 0.02f
         wallpaperView = findViewById(R.id.wallpaper)
         wallpaperDim = findViewById(R.id.wallpaper_dim)
+        weatherWidget = findViewById(R.id.weather_widget)
         weatherIcon = findViewById(R.id.weather_icon)
         weatherTemp = findViewById(R.id.weather_temp)
         weatherCondition = findViewById(R.id.weather_condition)
         weatherHighLow = findViewById(R.id.weather_highlow)
         networkSpeed = findViewById(R.id.network_speed)
+        nowPlayingPanel = findViewById(R.id.now_playing_panel)
         nowPlayingView = findViewById(R.id.now_playing_text)
         mediaPrevious = findViewById(R.id.media_previous)
         mediaPlayPause = findViewById(R.id.media_play_pause)
         mediaNext = findViewById(R.id.media_next)
+
         listOf(mediaPrevious, mediaPlayPause, mediaNext).forEach { control ->
             control.isFocusable = true
             control.isFocusableInTouchMode = true
             control.isClickable = true
             control.setOnFocusChangeListener { view, focused ->
-                view.background = GradientDrawable().apply {
-                    shape = GradientDrawable.RECTANGLE
-                    cornerRadius = dp(10).toFloat()
-                    setColor(if (focused) 0xCC174F91.toInt() else 0x66304058)
-                    setStroke(dp(if (focused) 3 else 1), if (focused) 0xFF35D7FF.toInt() else 0x887DADEB.toInt())
-                }
-                view.scaleX = if (focused) 1.08f else 1f
-                view.scaleY = if (focused) 1.08f else 1f
+                view.background = CleanTVTheme.cardDrawable(this, focused, radiusDp = 10)
+                view.animate().scaleX(if (focused) 1.08f else 1f)
+                    .scaleY(if (focused) 1.08f else 1f)
+                    .setDuration(130)
+                    .start()
+                view.elevation = if (focused) dp(4).toFloat() else 0f
             }
             control.setOnKeyListener { view, keyCode, event ->
                 if ((keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) &&
-                    event.action == KeyEvent.ACTION_UP) {
+                    event.action == KeyEvent.ACTION_UP
+                ) {
                     view.performClick()
                     true
                 } else false
@@ -253,6 +253,7 @@ class MainActivity : Activity() {
         }
         mediaNext.setOnClickListener { sendMediaCommand { it.skipToNext() } }
         mediaSessionManager = getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager
+
         // Render the last successful result immediately; networking refreshes it in the background.
         WeatherCache.load(this)?.let { cached ->
             weatherIcon.text = cached.icon
@@ -260,18 +261,29 @@ class MainActivity : Activity() {
             weatherCondition.text = cached.condition
             weatherHighLow.text = WeatherCache.staleLabel(cached.savedAt)
         }
-        findViewById<View>(R.id.weather_widget).apply {
+        weatherWidget.apply {
             isFocusable = true
             isClickable = true
+            setOnFocusChangeListener { view, focused ->
+                view.background = CleanTVTheme.glassPanelDrawable(this@MainActivity, radiusDp = 18, focused = focused)
+                view.animate().scaleX(if (focused) 1.04f else 1f)
+                    .scaleY(if (focused) 1.04f else 1f)
+                    .setDuration(140)
+                    .start()
+                view.elevation = if (focused) dp(6).toFloat() else 0f
+            }
             setOnClickListener { startActivity(Intent(this@MainActivity, WeatherDetailsActivity::class.java)) }
             setOnKeyListener { _, keyCode, event ->
                 if ((keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) &&
-                    event.action == KeyEvent.ACTION_UP) {
+                    event.action == KeyEvent.ACTION_UP
+                ) {
                     performClick()
                     true
                 } else false
             }
         }
+
+        applyThemeSurfaces()
         loadDock()
         maybeRequestStoragePermission()
         loadWallpaper()
@@ -292,7 +304,7 @@ class MainActivity : Activity() {
         try {
             startActivity(app.launch)
             recordAppLaunch(this, app.packageName)
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             // Never let a bad launch intent kill the launcher.
         }
     }
@@ -311,11 +323,10 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        // Apply clock/date preferences immediately when returning from Settings.
-        // The periodic tick remains as a fallback for keeping the clock current.
+        // Apply theme, clock/date, and layout preferences immediately when returning from Settings.
+        applyThemeSurfaces()
         applyClockAndDateOptions()
         applyHomeLayoutOptions()
-        // Refresh in case apps changed while we were away.
         loadDock()
         loadWallpaper()
         refreshNowPlaying()
@@ -342,7 +353,7 @@ class MainActivity : Activity() {
             }
             if (active == null) {
                 activeMediaController = null
-                findViewById<View>(R.id.now_playing_panel).visibility = View.GONE
+                nowPlayingPanel.visibility = View.GONE
                 return
             }
             activeMediaController = active
@@ -364,14 +375,14 @@ class MainActivity : Activity() {
                 "▶  NOW PLAYING  ·  $appName\n$title  •  $artist"
             }
             nowPlayingView.visibility = View.VISIBLE
-            findViewById<View>(R.id.now_playing_panel).visibility = View.VISIBLE
+            nowPlayingPanel.visibility = View.VISIBLE
             updateMediaControlAvailability(active.playbackState)
         } catch (_: SecurityException) {
             activeMediaController = null
-            findViewById<View>(R.id.now_playing_panel).visibility = View.GONE
+            nowPlayingPanel.visibility = View.GONE
         } catch (_: Exception) {
             activeMediaController = null
-            findViewById<View>(R.id.now_playing_panel).visibility = View.GONE
+            nowPlayingPanel.visibility = View.GONE
         }
     }
 
@@ -390,7 +401,7 @@ class MainActivity : Activity() {
     private fun updateMediaControlAvailability(state: PlaybackState?) {
         val playing = state?.state == PlaybackState.STATE_PLAYING ||
             state?.state == PlaybackState.STATE_BUFFERING
-        mediaPlayPause.text = if (playing) "Ⅱ" else "▶"
+        mediaPlayPause.text = if (playing) "❚❚" else "▶"
         mediaPlayPause.contentDescription = if (playing) "Pause" else "Play"
         // Keep all controls focusable even when the session does not advertise an action.
         // Some TV apps expose incomplete action flags but still handle transport commands.
@@ -408,7 +419,7 @@ class MainActivity : Activity() {
         val now = SystemClock.elapsedRealtime()
         val elapsedSeconds = ((now - lastNetworkSampleAt).coerceAtLeast(1L)) / 1000.0
         if (rx < 0L || tx < 0L || lastRxBytes < 0L || lastTxBytes < 0L) {
-            networkSpeed.text = "NETWORK  ·  SPEED UNAVAILABLE"
+            networkSpeed.text = "NETWORK  ·  UNAVAILABLE"
         } else {
             val down = ((rx - lastRxBytes).coerceAtLeast(0L) / elapsedSeconds).toLong()
             val up = ((tx - lastTxBytes).coerceAtLeast(0L) / elapsedSeconds).toLong()
@@ -420,10 +431,18 @@ class MainActivity : Activity() {
     }
 
     private fun formatRate(bytesPerSecond: Long): String = when {
-        bytesPerSecond >= 1000000L -> String.format(Locale.getDefault(), "%.1f MB/s", bytesPerSecond / 1000000.0)
-        bytesPerSecond >= 1000L -> String.format(Locale.getDefault(), "%.0f KB/s", bytesPerSecond / 1000.0)
+        bytesPerSecond >= 1_000_000L -> String.format(Locale.getDefault(), "%.1f MB/s", bytesPerSecond / 1_000_000.0)
+        bytesPerSecond >= 1_000L -> String.format(Locale.getDefault(), "%.0f KB/s", bytesPerSecond / 1_000.0)
         else -> "$bytesPerSecond B/s"
     }
+
+    @Suppress("DEPRECATION")
+    private fun htmlToPlainText(html: String): String =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            Html.fromHtml(html, Html.FROM_HTML_MODE_LEGACY).toString()
+        } else {
+            Html.fromHtml(html).toString()
+        }
 
     /** Fetch Brockville's current conditions and forecast from Environment and Climate Change Canada. */
     private fun loadWeather() {
@@ -442,14 +461,10 @@ class MainActivity : Activity() {
                     setRequestProperty("User-Agent", "CleanTVLauncher/2.0 (Android TV)")
                 }
                 val html = connection.inputStream.bufferedReader().use { it.readText() }
-                @Suppress("DEPRECATION")
-                val pageText = android.text.Html.fromHtml(html).toString()
+                val pageText = htmlToPlainText(html)
                     .replace('\u00A0', ' ')
                     .replace(Regex("\\s+"), " ")
 
-                // ECCC's location page exposes the observed temperature in its
-                // current-conditions block. Search the full normalized page because
-                // Html.fromHtml can vary the surrounding heading/section whitespace.
                 val temperature = Regex(
                     "Temperature\\s*:\\s*([+-]?\\d+(?:\\.\\d+)?)\\s*°\\s*C",
                     RegexOption.IGNORE_CASE
@@ -523,57 +538,24 @@ class MainActivity : Activity() {
         }.start()
     }
 
-    private fun weatherDescription(code: Int): String = when (code) {
-        0 -> "Clear sky"
-        1 -> "Mostly clear"
-        2 -> "Partly cloudy"
-        3 -> "Overcast"
-        45, 48 -> "Fog"
-        51, 53, 55 -> "Drizzle"
-        56, 57 -> "Freezing drizzle"
-        61, 63, 65 -> "Rain"
-        66, 67 -> "Freezing rain"
-        71, 73, 75, 77 -> "Snow"
-        80, 81, 82 -> "Rain showers"
-        85, 86 -> "Snow showers"
-        95, 96, 99 -> "Thunderstorm"
-        else -> "Current conditions"
-    }
-
-    private fun weatherSymbol(code: Int): String = when (code) {
-        0, 1 -> "☀"
-        2, 3 -> "☁"
-        45, 48 -> "≋"
-        in 51..67, in 80..82 -> "☂"
-        in 71..77, 85, 86 -> "❄"
-        in 95..99 -> "⚡"
-        else -> "☁"
-    }
-
-    private fun dp(value: Int): Int =
-        TypedValue.applyDimension(
-            TypedValue.COMPLEX_UNIT_DIP, value.toFloat(), resources.displayMetrics
-        ).toInt()
+    private fun dp(value: Int): Int = CleanTVTheme.dp(this, value)
 
     /**
      * Keep the dock at a stable point on the screen even if Android TV
      * reports a different usable display height during a cold boot.
-     * Position its centre at 80% of the content height, matching the
-     * intended slightly-below-middle composition.
      */
     private fun positionDockConsistently() {
         val content = findViewById<View>(android.R.id.content)
-        val dockScroll = findViewById<View>(R.id.dock_scroll)
         content.post {
             val availableHeight = content.height
             if (availableHeight <= 0 || dockScroll.height <= 0) return@post
-            val params = dockScroll.layoutParams as? android.widget.RelativeLayout.LayoutParams
+            val params = dockScroll.layoutParams as? RelativeLayout.LayoutParams
                 ?: return@post
-            params.removeRule(android.widget.RelativeLayout.ALIGN_PARENT_BOTTOM)
-            params.addRule(android.widget.RelativeLayout.ALIGN_PARENT_TOP)
-            val dockPosition = when (getSharedPreferences("clean_tv_prefs", MODE_PRIVATE).getString("dock_position", "standard")) {
+            params.removeRule(RelativeLayout.ALIGN_PARENT_BOTTOM)
+            params.addRule(RelativeLayout.ALIGN_PARENT_TOP)
+            val dockPosition = when (getSharedPreferences(CleanTVTheme.PREFS_NAME, MODE_PRIVATE).getString("dock_position", "standard")) {
                 "high" -> 0.72f
-                "low" -> 0.88f
+                "low" -> 0.87f
                 else -> 0.80f
             }
             params.topMargin = (availableHeight * dockPosition - dockScroll.height / 2f)
@@ -583,27 +565,34 @@ class MainActivity : Activity() {
         }
     }
 
-
     /**
-     * (Re)builds the dock: one focusable tile per favourite, then the app
-     * drawer tile, then Settings last.
+     * (Re)builds the dock: favourite apps, a subtle divider, then Xbox,
+     * Control Center, All Apps, and Settings.
      */
     private fun loadDock() {
         val allApps = loadLaunchableApps(packageManager, packageName)
         val apps = loadFavouritePackages(this).mapNotNull { pkg ->
             allApps.find { it.packageName == pkg }
         }
-        // Every dock item uses the same square tile with a readable label.
-        val smallTileDp = 78
+        val tileDp = 82
         dock.removeAllViews()
         for (app in apps) {
-            dock.addView(makeDockTile(app, smallTileDp))
+            dock.addView(makeDockTile(app, tileDp))
         }
-        // Dedicated Xbox input tile: use Android TV's passthrough URI
-        // directly, bypassing the TV's unreliable INPUT-key/menu path.
-        val xboxIcon: Drawable = getDrawable(R.drawable.ic_xbox_tile)!!
-        dock.addView(
-            makeDockTile(
+
+        if (apps.isNotEmpty()) {
+            dock.addView(View(this).apply {
+                setBackgroundColor(CleanTVTheme.dividerColor)
+                layoutParams = LinearLayout.LayoutParams(dp(1), dp(46)).apply {
+                    marginStart = dp(7)
+                    marginEnd = dp(7)
+                }
+            })
+        }
+
+        val utilityApps = mutableListOf<AppEntry>()
+        getDrawable(R.drawable.ic_xbox_tile)?.let { xboxIcon ->
+            utilityApps.add(
                 AppEntry(
                     "Xbox",
                     "ca.cleantvlauncher.xbox-input",
@@ -614,77 +603,68 @@ class MainActivity : Activity() {
                             "content://android.media.tv/passthrough/com.mediatek.tvinput%2F.hdmi.HDMIInputService%2FHW1"
                         )
                     }
-                ),
-                smallTileDp
+                )
             )
-        )
-        // Quick Control Panel: translucent right-side overlay.
-        val controlIcon: Drawable = getDrawable(R.drawable.ic_control_center)!!
-        dock.addView(
-            makeDockTile(
+        }
+        getDrawable(R.drawable.ic_control_center)?.let { controlIcon ->
+            utilityApps.add(
                 AppEntry(
                     "Control Center",
                     "ca.cleantvlauncher.control-center",
                     controlIcon,
                     null,
                     Intent(this, ControlCenterActivity::class.java)
-                ),
-                smallTileDp
+                )
             )
-        )
-        // App drawer tile (grid icon), then Settings last.
-        val drawerIcon: Drawable = getDrawable(R.drawable.ic_apps_grid)!!
-        dock.addView(
-            makeDockTile(
+        }
+        getDrawable(R.drawable.ic_apps_grid)?.let { drawerIcon ->
+            utilityApps.add(
                 AppEntry(
                     "All Apps",
                     "ca.cleantvlauncher.drawer",
                     drawerIcon,
                     null,
                     Intent(this, AppDrawerActivity::class.java)
-                ),
-                smallTileDp
+                )
             )
-        )
-        val settingsIcon: Drawable = getDrawable(android.R.drawable.ic_menu_preferences)
-            ?: getDrawable(android.R.drawable.ic_menu_manage)!!
-        dock.addView(
-            makeDockTile(
-                AppEntry(
-                    "Settings",
-                    "com.android.tv.settings",
-                    settingsIcon,
-                    null,
-                    Intent(this, CleanTVSettingsActivity::class.java)
-                ),
-                smallTileDp
-            )
-        )
-        if (apps.isNotEmpty()) {
-            updateHero(apps[0])
-            dock.post { dock.getChildAt(0)?.requestFocus() }
         }
+        val settingsIcon: Drawable = getDrawable(R.drawable.ic_settings_tile)
+            ?: getDrawable(android.R.drawable.ic_menu_preferences)!!
+        utilityApps.add(
+            AppEntry(
+                "Settings",
+                "com.android.tv.settings",
+                settingsIcon,
+                null,
+                Intent(this, CleanTVSettingsActivity::class.java)
+            )
+        )
+        utilityApps.forEach { dock.addView(makeDockTile(it, tileDp)) }
+
+        val dockEntries = apps + utilityApps
+        val restorePkg = lastFocusedDockPkg
+        val targetTile = (0 until dock.childCount)
+            .mapNotNull { dock.getChildAt(it) }
+            .firstOrNull { view -> (view.tag as? AppEntry)?.packageName == restorePkg }
+            ?: (0 until dock.childCount).map { dock.getChildAt(it) }.firstOrNull { it.isFocusable }
+
+        val initialApp = (targetTile?.tag as? AppEntry) ?: dockEntries.firstOrNull()
+        if (initialApp != null) {
+            updateHero(initialApp)
+        }
+        targetTile?.post { targetTile.requestFocus() }
     }
 
-    private fun dockAccentColor(): Int =
-        when (getSharedPreferences("clean_tv_prefs", MODE_PRIVATE).getString("theme_accent", "crimson")) {
-            "blue" -> Color.rgb(55, 145, 220)
-            "green" -> Color.rgb(55, 175, 125)
-            else -> Color.rgb(205, 48, 62)
-        }
+    private fun makeIndicatorDrawable(): GradientDrawable = GradientDrawable().apply {
+        shape = GradientDrawable.RECTANGLE
+        cornerRadius = dp(2).toFloat()
+        setColor(CleanTVTheme.accentColor(this@MainActivity))
+    }
 
-    private fun dockTileBackground(focused: Boolean): GradientDrawable =
-        GradientDrawable().apply {
-            cornerRadius = dp(13).toFloat()
-            setColor(if (focused) Color.rgb(42, 34, 43) else Color.rgb(35, 42, 52))
-            setStroke(dp(if (focused) 2 else 1),
-                if (focused) dockAccentColor() else Color.rgb(75, 88, 105))
-        }
-
-    /** One focusable dock tile for an app (or a special tile). */
+    /** One focusable dock tile for an app (or a CleanTV quick tile). */
     private fun makeDockTile(app: AppEntry, tileWidthDp: Int): View {
         val tile = LayoutInflater.from(this).inflate(R.layout.item_app, dock, false)
-        tile.background = dockTileBackground(false)
+        tile.background = CleanTVTheme.cardDrawable(this, focused = false, radiusDp = 14)
         val iconView = tile.findViewById<ImageView>(R.id.app_icon)
         iconView.setImageDrawable(app.icon)
         val iconSize = dp(38)
@@ -696,17 +676,19 @@ class MainActivity : Activity() {
         labelView.maxLines = 1
         labelView.isSingleLine = true
         labelView.ellipsize = android.text.TextUtils.TruncateAt.END
+        val indicator = tile.findViewById<View>(R.id.focus_indicator)
+        indicator.background = makeIndicatorDrawable()
+        indicator.visibility = View.INVISIBLE
+
         tile.contentDescription = app.label
         tile.tag = app
         tile.isFocusable = true
         tile.isFocusableInTouchMode = true
-        val params = LinearLayout.LayoutParams(dp(tileWidthDp), dp(78))
-        params.marginStart = dp(3)
-        params.marginEnd = dp(3)
+        val params = LinearLayout.LayoutParams(dp(tileWidthDp), dp(tileWidthDp))
+        params.marginStart = dp(4)
+        params.marginEnd = dp(4)
         tile.layoutParams = params
-        // A plain tile (no AdapterView above it) gets the centre key
-        // directly, so both the key-down handler and the click handler
-        // work for a short tap; launchApp()'s guard dedupes them.
+
         tile.setOnClickListener { launchApp(app) }
         tile.setOnKeyListener { _, keyCode, event ->
             if ((keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
@@ -719,58 +701,17 @@ class MainActivity : Activity() {
                 false
             }
         }
-        // Tile lifts slightly on focus, over the red focus ring, and the
-        // hero follows focus.
         tile.onFocusChangeListener = View.OnFocusChangeListener { v, hasFocus ->
             val s = if (hasFocus) 1.12f else 1.0f
-            v.animate().scaleX(s).scaleY(s).setDuration(190).start()
-            // Apple TV style lift: the focused tile rises above its
-            // neighbours (elevation changes draw order, not layout).
+            v.animate().scaleX(s).scaleY(s).setDuration(170).start()
             v.elevation = if (hasFocus) dp(6).toFloat() else 0f
-            v.background = dockTileBackground(hasFocus)
-            if (hasFocus) updateHero(app)
-        }
-        return tile
-    }
-
-    /** One wide banner dock tile for a real app (v2.7 glass pill). */
-    private fun makeBannerDockTile(app: AppEntry, bannerWidthDp: Int): View {
-        val tile = LayoutInflater.from(this).inflate(R.layout.item_app_banner, dock, false)
-        val bannerView = tile.findViewById<ImageView>(R.id.app_banner)
-        bannerView.setImageDrawable(app.banner ?: app.icon)
-        tile.contentDescription = app.label
-        tile.tag = app
-        tile.isFocusable = true
-        tile.isFocusableInTouchMode = true
-        // Trims the banner's square corners to the focus ring's curve.
-        tile.clipToOutline = true
-        val params = LinearLayout.LayoutParams(dp(bannerWidthDp), dp(64))
-        params.marginStart = dp(3)
-        params.marginEnd = dp(3)
-        tile.layoutParams = params
-        // Same wiring as a square tile: a plain tile (no AdapterView above
-        // it) gets the centre key directly, so both the key-down handler
-        // and the click handler work for a short tap; launchApp()'s guard
-        // dedupes them.
-        tile.setOnClickListener { launchApp(app) }
-        tile.setOnKeyListener { _, keyCode, event ->
-            if ((keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
-                        keyCode == KeyEvent.KEYCODE_ENTER) &&
-                event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
-            ) {
-                launchApp(app)
-                true
-            } else {
-                false
+            v.background = CleanTVTheme.cardDrawable(this, hasFocus, radiusDp = 14)
+            indicator.visibility = if (hasFocus) View.VISIBLE else View.INVISIBLE
+            if (hasFocus) {
+                indicator.background = makeIndicatorDrawable()
+                lastFocusedDockPkg = app.packageName
+                updateHero(app)
             }
-        }
-        tile.onFocusChangeListener = View.OnFocusChangeListener { v, hasFocus ->
-            val s = if (hasFocus) 1.25f else 1.0f
-            v.animate().scaleX(s).scaleY(s).setDuration(150).start()
-            // Apple TV style lift: the focused tile rises above its
-            // neighbours (elevation changes draw order, not layout).
-            v.elevation = if (hasFocus) dp(6).toFloat() else 0f
-            if (hasFocus) updateHero(app)
         }
         return tile
     }
@@ -778,6 +719,14 @@ class MainActivity : Activity() {
     private fun updateHero(app: AppEntry) {
         heroBanner.setImageDrawable(app.banner ?: app.icon)
         heroLabel.text = app.label
+        val kind = when (app.packageName) {
+            "ca.cleantvlauncher.xbox-input",
+            "ca.cleantvlauncher.control-center",
+            "ca.cleantvlauncher.drawer",
+            "com.android.tv.settings" -> "QUICK ACTION"
+            else -> AppCategoryClassifier.categoryFor(this, app).name
+        }
+        heroKicker.text = "NOW SELECTED  ·  $kind"
     }
 
     override fun onRequestPermissionsResult(
@@ -790,9 +739,7 @@ class MainActivity : Activity() {
     }
 
     private fun maybeRequestStoragePermission() {
-        // Runtime storage permissions were introduced in Android 6.0 (API 23).
-        // On API 21–22, manifest permissions are granted at install time.
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M &&
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
             checkPermission(
                 Manifest.permission.READ_EXTERNAL_STORAGE,
                 android.os.Process.myPid(),
@@ -804,15 +751,11 @@ class MainActivity : Activity() {
     }
 
     /**
-     * Custom wallpaper: if a file named cleantv-wallpaper.jpg (or .png) sits in
-     * Downloads or Pictures, it becomes the background. Otherwise the built-in
-     * gunmetal gradient shows. Checked on every resume, so swapping the file
-     * and pressing Home picks it up.
+     * Custom wallpaper: prefer image imported into app-private storage,
+     * falling back to legacy URI and Downloads/Pictures files.
      */
     private fun loadWallpaper() {
-        // Preferred path: image copied into app-private storage by Settings.
-        // This avoids relying on Android TV file-provider URI permissions.
-        val prefs = getSharedPreferences("clean_tv_prefs", MODE_PRIVATE)
+        val prefs = getSharedPreferences(CleanTVTheme.PREFS_NAME, MODE_PRIVATE)
         val savedFile = prefs.getString("wallpaper_file_path", null)
         if (!savedFile.isNullOrBlank()) {
             try {
@@ -829,7 +772,6 @@ class MainActivity : Activity() {
             }
         }
 
-        // Backward compatibility: URI wallpapers saved by earlier v2 builds.
         val savedUri = prefs.getString("wallpaper_uri", null)
         if (!savedUri.isNullOrBlank()) {
             try {
@@ -846,7 +788,6 @@ class MainActivity : Activity() {
             }
         }
 
-        // Backward-compatible fallback for the original named wallpaper files.
         if (checkPermission(
                 Manifest.permission.READ_EXTERNAL_STORAGE,
                 android.os.Process.myPid(),
@@ -878,7 +819,7 @@ class MainActivity : Activity() {
 
     /** Apply the saved wallpaper display mode consistently to every source. */
     private fun applyWallpaperBitmap(bitmap: Bitmap) {
-        val mode = getSharedPreferences("clean_tv_prefs", MODE_PRIVATE)
+        val mode = getSharedPreferences(CleanTVTheme.PREFS_NAME, MODE_PRIVATE)
             .getString("wallpaper_scale_mode", "fill")
         wallpaperView.scaleType = when (mode) {
             "fit" -> ImageView.ScaleType.FIT_CENTER
@@ -892,7 +833,7 @@ class MainActivity : Activity() {
 
     /** Apply brightness to the image and darkness to the separate readability overlay. */
     private fun applyWallpaperAppearance() {
-        val prefs = getSharedPreferences("clean_tv_prefs", MODE_PRIVATE)
+        val prefs = getSharedPreferences(CleanTVTheme.PREFS_NAME, MODE_PRIVATE)
         val brightness = prefs.getFloat("wallpaper_brightness", 1.0f).coerceIn(0.65f, 1.30f)
         val dimAmount = prefs.getFloat("wallpaper_dim_amount", 0.50f).coerceIn(0.0f, 0.80f)
         val matrix = ColorMatrix().apply {
@@ -902,11 +843,6 @@ class MainActivity : Activity() {
         wallpaperDim.setBackgroundColor(Color.argb((dimAmount * 255).toInt(), 0, 0, 0))
     }
 
-    /**
-     * Decode wallpaper images near the TV's display resolution instead of
-     * loading the original camera-sized file into memory. A 4K phone photo
-     * can otherwise consume tens of megabytes just for one bitmap.
-     */
     private fun wallpaperDecodeOptions(sourceWidth: Int, sourceHeight: Int): BitmapFactory.Options {
         val targetWidth = resources.displayMetrics.widthPixels.coerceAtLeast(1)
         val targetHeight = resources.displayMetrics.heightPixels.coerceAtLeast(1)
@@ -947,8 +883,10 @@ class MainActivity : Activity() {
         clockHandler.removeCallbacks(clockTick)
         clockHandler.removeCallbacks(weatherTick)
         clockHandler.removeCallbacks(networkTick)
+        clockHandler.removeCallbacks(mediaTick)
     }
 
+    @Deprecated("Home screen ignores Back")
     override fun onBackPressed() {
         // Home screen: Back does nothing.
     }
@@ -975,11 +913,6 @@ fun initializeAppDiscovery(context: Context) {
     AppDiscoveryManager.ensurePackageChangeListener(context)
 }
 
-/**
- * The dock favourites, in dock order, stored in SharedPreferences so
- * Brian can edit them on the TV (FavoritesActivity). A plain comma-joined
- * string, because a string set would not keep the order.
- */
 private const val PREFS_NAME = "clean_tv_prefs"
 private const val PREF_FAVOURITES = "favourites"
 private val DEFAULT_FAVOURITES = listOf(
@@ -1006,7 +939,7 @@ fun saveFavouritePackages(context: Context, packages: List<String>) {
 private const val PREF_HIDDEN_APPS = "hidden_apps"
 
 fun loadHiddenPackages(context: Context): Set<String> =
-    context.getSharedPreferences("clean_tv_prefs", Context.MODE_PRIVATE)
+    context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         .getString(PREF_HIDDEN_APPS, "")
         .orEmpty()
         .split(",")
@@ -1015,7 +948,7 @@ fun loadHiddenPackages(context: Context): Set<String> =
         .toSet()
 
 fun saveHiddenPackages(context: Context, packages: Set<String>) {
-    context.getSharedPreferences("clean_tv_prefs", Context.MODE_PRIVATE)
+    context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         .edit()
         .putString(PREF_HIDDEN_APPS, packages.sorted().joinToString(","))
         .apply()
@@ -1025,7 +958,7 @@ fun saveHiddenPackages(context: Context, packages: Set<String>) {
 private const val PREF_RECENT_APPS = "recent_apps"
 
 fun loadRecentPackages(context: Context): List<String> =
-    context.getSharedPreferences("clean_tv_prefs", Context.MODE_PRIVATE)
+    context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         .getString(PREF_RECENT_APPS, "")
         .orEmpty()
         .split(",")
@@ -1036,7 +969,7 @@ fun recordAppLaunch(context: Context, packageName: String) {
     if (packageName.startsWith("ca.cleantvlauncher")) return
     val updated = (listOf(packageName) + loadRecentPackages(context)
         .filterNot { it == packageName }).take(12)
-    context.getSharedPreferences("clean_tv_prefs", Context.MODE_PRIVATE)
+    context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         .edit()
         .putString(PREF_RECENT_APPS, updated.joinToString(","))
         .apply()

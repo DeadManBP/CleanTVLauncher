@@ -3,6 +3,9 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val ciVersionCode = System.getenv("CLEANTV_VERSION_CODE")?.toIntOrNull()
+val ciVersionName = System.getenv("CLEANTV_VERSION_NAME")?.takeIf { it.isNotBlank() }
+
 android {
     namespace = "ca.cleantvlauncher"
     compileSdk = 34
@@ -11,8 +14,8 @@ android {
         applicationId = "ca.cleantvlauncher2"
         minSdk = 21
         targetSdk = 34
-        versionCode = 1
-        versionName = "2.0"
+        versionCode = ciVersionCode ?: 10
+        versionName = ciVersionName ?: "2.1"
     }
 
     signingConfigs {

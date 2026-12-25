@@ -4,12 +4,12 @@ import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.media.AudioManager
 import android.media.tv.TvContract
 import android.media.tv.TvInputManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
@@ -24,9 +24,6 @@ import android.widget.TextView
 /** Right-side translucent quick panel. The launcher remains visible behind it. */
 class ControlCenterActivity : Activity() {
 
-    private val accent = Color.rgb(220, 50, 68)
-    private val panel = Color.rgb(18, 22, 30)
-    private val muted = Color.rgb(157, 167, 181)
     private var networkStatusView: TextView? = null
     private var volumeStatusView: TextView? = null
     private var brightnessStatusView: TextView? = null
@@ -45,38 +42,41 @@ class ControlCenterActivity : Activity() {
         val side = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.TOP
+            clipChildren = false
+            clipToPadding = false
             setPadding(dp(26), dp(26), dp(26), dp(22))
         }
 
         side.addView(TextView(this).apply {
             text = "CLEANTV  /  QUICK CONTROLS"
-            textSize = 12f
+            textSize = 11f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            letterSpacing = 0.14f
-            setTextColor(accent)
+            letterSpacing = 0.16f
+            setTextColor(CleanTVTheme.accentColor(this@ControlCenterActivity))
         })
         side.addView(TextView(this).apply {
             text = "Control Center"
             textSize = 30f
             typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
-            setTextColor(Color.WHITE)
+            setTextColor(CleanTVTheme.textPrimary)
             setPadding(0, dp(3), 0, dp(2))
         })
         side.addView(TextView(this).apply {
             text = "Fast access. No menu diving."
             textSize = 13f
-            setTextColor(muted)
-            setPadding(0, 0, 0, dp(10))
+            setTextColor(CleanTVTheme.textSecondary)
+            setPadding(0, 0, 0, dp(12))
         })
+
         networkStatusView = TextView(this).apply {
-            textSize = 13f
+            textSize = 12f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(Color.rgb(130, 190, 150))
+            setTextColor(CleanTVTheme.statusOkText)
             setPadding(dp(12), dp(9), dp(12), dp(9))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(8).toFloat()
-                setColor(Color.rgb(27, 39, 38))
-                setStroke(dp(1), Color.rgb(55, 82, 68))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = dp(10).toFloat()
+                setColor(CleanTVTheme.statusOkBg)
+                setStroke(dp(1), CleanTVTheme.statusOkStroke)
             }
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(38)).apply {
                 bottomMargin = dp(8)
@@ -87,23 +87,21 @@ class ControlCenterActivity : Activity() {
         audioManager = getSystemService(AUDIO_SERVICE) as? AudioManager
         addSection(side, "AUDIO")
         volumeStatusView = TextView(this).apply {
-            textSize = 13f
+            textSize = 12f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(Color.WHITE)
+            setTextColor(CleanTVTheme.textPrimary)
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(12), 0, dp(12), 0)
-            background = GradientDrawable().apply {
-                cornerRadius = dp(8).toFloat()
-                setColor(Color.rgb(29, 35, 45))
-                setStroke(dp(1), Color.rgb(55, 64, 78))
-            }
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(38)).apply { bottomMargin = dp(7) }
+            background = CleanTVTheme.cardDrawable(this@ControlCenterActivity, focused = false, radiusDp = 10)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(38)).apply { bottomMargin = dp(8) }
         }
         side.addView(volumeStatusView)
+
         val volumeRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)).apply { bottomMargin = dp(9) }
+            clipChildren = false
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)).apply { bottomMargin = dp(8) }
         }
         volumeRow.addView(volumeButton("VOL −") { adjustVolume(-1) }, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(6) })
         volumeRow.addView(volumeButton("MUTE") { toggleMute() }, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(6) })
@@ -112,51 +110,53 @@ class ControlCenterActivity : Activity() {
 
         addSection(side, "DISPLAY")
         brightnessStatusView = TextView(this).apply {
-            textSize = 13f
+            textSize = 12f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(Color.WHITE)
+            setTextColor(CleanTVTheme.textSecondary)
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(12), 0, dp(12), 0)
-            background = GradientDrawable().apply {
-                cornerRadius = dp(8).toFloat()
-                setColor(Color.rgb(29, 35, 45))
-                setStroke(dp(1), Color.rgb(55, 64, 78))
-            }
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(38)).apply { bottomMargin = dp(7) }
+            background = CleanTVTheme.cardDrawable(this@ControlCenterActivity, focused = false, radiusDp = 10)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(38)).apply { bottomMargin = dp(8) }
         }
-        brightnessStatusView?.text = "PANEL BRIGHTNESS  ·  CONTROLLED BY TV PICTURE SETTINGS"
+        brightnessStatusView?.text = "PANEL BRIGHTNESS  ·  TV PICTURE SETTINGS"
         side.addView(brightnessStatusView)
-        side.addView(actionButton("DISPLAY SETTINGS", "Open the TV picture and display menu") { openSettings(Settings.ACTION_DISPLAY_SETTINGS) })
+        side.addView(actionButton("Display Settings", "Open the TV picture and display menu") { openSettings(Settings.ACTION_DISPLAY_SETTINGS) })
 
         addSection(side, "INPUT")
-        val xboxButton = actionButton("XBOX  /  HDMI 1", "Switch directly to the Xbox input") {
+        val xboxButton = actionButton("Xbox  /  HDMI 1", "Switch directly to the Xbox input") {
             launchXbox()
         }
         side.addView(xboxButton)
         addAvailableTvInputs(side)
+
         addSection(side, "TV CONTROLS")
-        side.addView(actionButton("NETWORK", "Wi-Fi and network connections") {
+        side.addView(actionButton("Network", "Wi-Fi and network connections") {
             openSettings(Settings.ACTION_WIFI_SETTINGS)
         })
-        side.addView(actionButton("PICTURE", "Display and picture settings") {
+        side.addView(actionButton("Picture", "Display and picture settings") {
             openSettings(Settings.ACTION_DISPLAY_SETTINGS)
         })
-        side.addView(actionButton("SOUND", "Audio output and sound settings") {
+        side.addView(actionButton("Sound", "Audio output and sound settings") {
             openSettings(Settings.ACTION_SOUND_SETTINGS)
         })
+
         addSection(side, "SYSTEM")
-        side.addView(actionButton("ANDROID TV SETTINGS", "Open the television's system settings") {
+        side.addView(actionButton("Check for CleanTV Updates", "Download and install signed 2.0 updates on TV") {
+            startActivity(Intent(this, UpdateActivity::class.java))
+        })
+        side.addView(actionButton("Android TV Settings", "Open the television's system settings") {
             openSettings(Settings.ACTION_SETTINGS)
         })
-        side.addView(actionButton("DEVICE INFORMATION", "About this TV and device details") {
+        side.addView(actionButton("Device Information", "Hardware, network, and CleanTV version details") {
             startActivity(Intent(this, SystemInformationActivity::class.java))
         })
+
         side.addView(TextView(this).apply {
             text = "BACK  /  CLOSE"
-            textSize = 12f
+            textSize = 11f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             letterSpacing = 0.12f
-            setTextColor(muted)
+            setTextColor(CleanTVTheme.textMuted)
             gravity = Gravity.CENTER
             setPadding(0, dp(16), 0, 0)
         })
@@ -164,18 +164,15 @@ class ControlCenterActivity : Activity() {
         val scroll = ScrollView(this).apply {
             isFillViewport = true
             isSmoothScrollingEnabled = true
+            clipChildren = false
             clipToPadding = false
             overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
             descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
-            background = GradientDrawable().apply {
-                setColor(panel)
-                cornerRadii = floatArrayOf(dp(20).toFloat(), dp(20).toFloat(), 0f, 0f, 0f, 0f, dp(20).toFloat(), dp(20).toFloat())
-                setStroke(dp(1), Color.rgb(68, 45, 53))
-            }
+            background = CleanTVTheme.overlaySheetDrawable(this@ControlCenterActivity, leftCornerDp = 22, alphaPercent = 96)
             elevation = dp(18).toFloat()
             addView(side, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
-        val width = minOf(dp(430), (resources.displayMetrics.widthPixels * 0.43f).toInt())
+        val width = minOf(dp(440), (resources.displayMetrics.widthPixels * 0.44f).toInt())
         scrim.addView(scroll, FrameLayout.LayoutParams(width, FrameLayout.LayoutParams.MATCH_PARENT, Gravity.END))
         setContentView(scrim)
         xboxButton.post { xboxButton.requestFocus() }
@@ -187,21 +184,22 @@ class ControlCenterActivity : Activity() {
         refreshVolumeStatus()
     }
 
-
     private fun volumeButton(label: String, action: () -> Unit): TextView =
         TextView(this).apply {
             text = label
-            textSize = 14f
+            textSize = 13f
             typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
             gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
+            setTextColor(CleanTVTheme.textPrimary)
             isFocusable = true
             isFocusableInTouchMode = true
-            background = surface(false)
+            background = CleanTVTheme.cardDrawable(this@ControlCenterActivity, focused = false, radiusDp = 10)
             setOnFocusChangeListener { view, focused ->
-                view.background = surface(focused)
-                view.scaleX = if (focused) 1.04f else 1f
-                view.scaleY = if (focused) 1.04f else 1f
+                view.background = CleanTVTheme.cardDrawable(this@ControlCenterActivity, focused = focused, radiusDp = 10)
+                view.animate().scaleX(if (focused) 1.04f else 1f)
+                    .scaleY(if (focused) 1.04f else 1f)
+                    .setDuration(120)
+                    .start()
             }
             setOnClickListener { action() }
         }
@@ -255,33 +253,29 @@ class ControlCenterActivity : Activity() {
         }
     }
 
-
     private fun refreshNetworkStatus() {
         val manager = getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager
-        var connected = false
-        var hasInternet = false
-        var transport = "NETWORK"
-        try {
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+        val (connected, hasInternet, transport) = try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 val network = manager?.activeNetwork
                 val capabilities = network?.let { manager.getNetworkCapabilities(it) }
-                connected = capabilities != null
-                hasInternet = capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true &&
+                val isConnected = capabilities != null
+                val validated = capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true &&
                     capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-                transport = when {
+                val kind = when {
                     capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true -> "WI-FI"
                     capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true -> "ETHERNET"
                     capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true -> "MOBILE DATA"
                     else -> "NETWORK"
                 }
+                Triple(isConnected, validated, kind)
             } else {
                 @Suppress("DEPRECATION")
-                connected = manager?.activeNetworkInfo?.isConnected == true
-                hasInternet = connected
+                val active = manager?.activeNetworkInfo?.isConnected == true
+                Triple(active, active, "NETWORK")
             }
         } catch (_: Exception) {
-            connected = false
-            hasInternet = false
+            Triple(false, false, "NETWORK")
         }
 
         networkStatusView?.apply {
@@ -290,7 +284,12 @@ class ControlCenterActivity : Activity() {
                 connected -> "●  LOCAL NETWORK ONLY  ·  NO INTERNET"
                 else -> "●  OFFLINE  ·  NO NETWORK CONNECTION"
             }
-            setTextColor(if (hasInternet) Color.rgb(130, 190, 150) else Color.rgb(235, 165, 105))
+            setTextColor(if (hasInternet) CleanTVTheme.statusOkText else CleanTVTheme.statusWarnText)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = dp(10).toFloat()
+                setColor(if (hasInternet) CleanTVTheme.statusOkBg else CleanTVTheme.statusWarnBg)
+                setStroke(dp(1), if (hasInternet) CleanTVTheme.statusOkStroke else CleanTVTheme.statusWarnStroke)
+            }
         }
     }
 
@@ -300,43 +299,49 @@ class ControlCenterActivity : Activity() {
             textSize = 11f
             typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
             letterSpacing = 0.16f
-            setTextColor(accent)
-            setPadding(0, dp(8), 0, dp(7))
+            setTextColor(CleanTVTheme.accentColor(this@ControlCenterActivity))
+            setPadding(0, dp(10), 0, dp(6))
         })
     }
 
-    private fun actionButton(title: String, description: String, action: () -> Unit): TextView =
-        TextView(this).apply {
-            text = "$title\n$description"
-            textSize = 15f
-            typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+    private fun actionButton(title: String, description: String, action: () -> Unit): LinearLayout {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
-            setTextColor(Color.WHITE)
-            setPadding(dp(14), dp(5), dp(12), dp(5))
+            setPadding(dp(14), dp(10), dp(14), dp(10))
             isFocusable = true
             isFocusableInTouchMode = true
-            background = surface(false)
+            isClickable = true
+            background = CleanTVTheme.cardDrawable(this@ControlCenterActivity, focused = false, radiusDp = 11)
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(58)
-            ).apply { bottomMargin = dp(7) }
-            setOnFocusChangeListener { view, focused ->
-                view.background = surface(focused)
-                view.scaleX = if (focused) 1.025f else 1f
-                view.scaleY = if (focused) 1.025f else 1f
-            }
-            setOnClickListener { action() }
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
         }
-
-    private fun surface(focused: Boolean) = GradientDrawable().apply {
-        cornerRadius = dp(9).toFloat()
-        setColor(if (focused) Color.rgb(63, 25, 34) else Color.rgb(29, 35, 45))
-        setStroke(dp(if (focused) 2 else 1), if (focused) accent else Color.rgb(55, 64, 78))
+        card.addView(TextView(this).apply {
+            text = title
+            textSize = 15f
+            typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+            setTextColor(CleanTVTheme.textPrimary)
+        })
+        card.addView(TextView(this).apply {
+            text = description
+            textSize = 12f
+            setTextColor(CleanTVTheme.textSecondary)
+            setPadding(0, dp(2), 0, 0)
+        })
+        card.setOnFocusChangeListener { view, focused ->
+            view.background = CleanTVTheme.cardDrawable(this@ControlCenterActivity, focused = focused, radiusDp = 11)
+            view.animate().scaleX(if (focused) 1.025f else 1f)
+                .scaleY(if (focused) 1.025f else 1f)
+                .setDuration(120)
+                .start()
+            view.elevation = if (focused) dp(6).toFloat() else 0f
+        }
+        card.setOnClickListener { action() }
+        return card
     }
 
-    /**
-     * Discover passthrough inputs exposed by the TV instead of assuming every
-     * manufacturer uses the same HDMI input identifiers.
-     */
     private fun addAvailableTvInputs(root: LinearLayout) {
         val inputs = try {
             val manager = getSystemService(TV_INPUT_SERVICE) as? TvInputManager
@@ -358,12 +363,11 @@ class ControlCenterActivity : Activity() {
                 null
             } ?: "TV Input ${index + 1}"
 
-            // The existing Xbox shortcut remains pinned above. Avoid showing
-            // an identical duplicate when the TV labels that input as HDMI 1.
             if (label.contains("HDMI 1", ignoreCase = true) ||
-                label.contains("Xbox", ignoreCase = true)) return@forEachIndexed
+                label.contains("Xbox", ignoreCase = true)
+            ) return@forEachIndexed
 
-            root.addView(actionButton(label.uppercase(), "Switch to this TV input") {
+            root.addView(actionButton(label, "Switch to this TV input") {
                 try {
                     val uri = TvContract.buildChannelUriForPassthroughInput(input.id)
                     startActivity(Intent(Intent.ACTION_VIEW, uri))
@@ -390,8 +394,6 @@ class ControlCenterActivity : Activity() {
 
     private fun openSettings(action: String) {
         try {
-            // Keep the translucent Control Center underneath system settings.
-            // Android Back then returns here instead of dropping to the launcher.
             startActivity(Intent(action))
         } catch (_: Exception) {
             if (action != Settings.ACTION_SETTINGS) openSettings(Settings.ACTION_SETTINGS)
@@ -411,6 +413,5 @@ class ControlCenterActivity : Activity() {
         finish()
     }
 
-    private fun dp(value: Int): Int =
-        (value * resources.displayMetrics.density).toInt()
+    private fun dp(value: Int): Int = CleanTVTheme.dp(this, value)
 }

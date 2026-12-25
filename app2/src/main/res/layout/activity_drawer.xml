@@ -3,20 +3,37 @@
     android:id="@+id/drawer_panel"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/drawer_panel">
+    android:background="@drawable/drawer_panel"
+    android:clipChildren="false"
+    android:clipToPadding="false">
+
+    <TextView
+        android:id="@+id/drawer_kicker"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_alignParentStart="true"
+        android:layout_alignParentTop="true"
+        android:layout_marginStart="36dp"
+        android:layout_marginTop="22dp"
+        android:fontFamily="sans-serif-medium"
+        android:letterSpacing="0.16"
+        android:text="CLEANTV  /  LIBRARY"
+        android:textColor="#DC384A"
+        android:textSize="11sp"
+        android:textStyle="bold" />
 
     <TextView
         android:id="@+id/drawer_title"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_alignParentTop="true"
+        android:layout_below="@id/drawer_kicker"
         android:layout_alignParentStart="true"
-        android:layout_marginTop="23dp"
-        android:layout_marginStart="34dp"
+        android:layout_marginStart="36dp"
+        android:layout_marginTop="2dp"
+        android:fontFamily="sans-serif-condensed"
         android:text="ALL APPS"
         android:textColor="#FFFFFF"
         android:textSize="32sp"
-        android:fontFamily="sans-serif-condensed"
         android:textStyle="bold" />
 
     <TextView
@@ -26,22 +43,23 @@
         android:layout_below="@id/drawer_title"
         android:layout_alignParentStart="true"
         android:layout_marginStart="36dp"
-        android:layout_marginTop="1dp"
+        android:layout_marginTop="2dp"
         android:text="Apps available"
-        android:textColor="#AEB8C5"
-        android:textSize="14sp" />
+        android:textColor="#A8B3C4"
+        android:textSize="13sp" />
 
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_alignParentTop="true"
         android:layout_alignParentEnd="true"
-        android:layout_marginTop="31dp"
-        android:layout_marginEnd="34dp"
-        android:text="BACK TO CLOSE"
-        android:textColor="#B7C0CC"
-        android:textSize="13sp"
-        android:fontFamily="sans-serif-condensed"
+        android:layout_marginTop="28dp"
+        android:layout_marginEnd="36dp"
+        android:fontFamily="sans-serif-medium"
+        android:letterSpacing="0.12"
+        android:text="BACK  /  CLOSE"
+        android:textColor="#9AA6B8"
+        android:textSize="11sp"
         android:textStyle="bold" />
 
     <HorizontalScrollView
@@ -49,18 +67,23 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_below="@id/drawer_subtitle"
-        android:layout_marginTop="16dp"
-        android:layout_marginStart="28dp"
-        android:layout_marginEnd="28dp"
-        android:scrollbars="none"
-        android:fillViewport="false">
+        android:layout_marginStart="32dp"
+        android:layout_marginTop="14dp"
+        android:layout_marginEnd="32dp"
+        android:clipChildren="false"
+        android:clipToPadding="false"
+        android:fillViewport="false"
+        android:paddingTop="3dp"
+        android:paddingBottom="3dp"
+        android:scrollbars="none">
 
         <LinearLayout
             android:id="@+id/drawer_filters"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:gravity="center_vertical" />
+            android:clipChildren="false"
+            android:gravity="center_vertical"
+            android:orientation="horizontal" />
     </HorizontalScrollView>
 
     <ScrollView
@@ -68,16 +91,22 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:layout_below="@id/drawer_filter_scroll"
-        android:layout_marginTop="12dp"
-        android:layout_marginStart="26dp"
-        android:layout_marginEnd="26dp"
+        android:layout_marginStart="28dp"
+        android:layout_marginTop="10dp"
+        android:layout_marginEnd="28dp"
         android:layout_marginBottom="18dp"
+        android:clipChildren="false"
+        android:clipToPadding="false"
+        android:paddingTop="4dp"
+        android:paddingBottom="8dp"
         android:scrollbars="none">
 
         <LinearLayout
             android:id="@+id/drawer_container"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:clipChildren="false"
+            android:clipToPadding="false"
             android:orientation="vertical" />
     </ScrollView>
 

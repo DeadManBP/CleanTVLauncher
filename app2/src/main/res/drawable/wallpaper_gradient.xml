@@ -1,36 +1,37 @@
 <?xml version="1.0" encoding="utf-8"?>
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Gunmetal gradient, top to bottom -->
+    <!-- Deep slate-gunmetal base gradient -->
     <item>
         <shape android:shape="rectangle">
             <gradient
                 android:angle="270"
-                android:endColor="#050506"
-                android:startColor="#1B1B20"
+                android:centerColor="#10131A"
+                android:endColor="#07090D"
+                android:startColor="#1A1E28"
                 android:type="linear" />
         </shape>
     </item>
-    <!-- Blood-red glow, top right -->
+    <!-- Subtle signature crimson ambient glow, top right -->
     <item>
         <shape android:shape="rectangle">
             <gradient
-                android:centerX="0.85"
-                android:centerY="0.05"
+                android:centerX="0.86"
+                android:centerY="0.06"
                 android:endColor="#00000000"
-                android:gradientRadius="900dp"
-                android:startColor="#4A0E16"
+                android:gradientRadius="820dp"
+                android:startColor="#3A0D15"
                 android:type="radial" />
         </shape>
     </item>
-    <!-- Cold blue glow, bottom left -->
+    <!-- Subtle cold steel-blue glow, bottom left -->
     <item>
         <shape android:shape="rectangle">
             <gradient
-                android:centerX="0.05"
-                android:centerY="1.0"
+                android:centerX="0.08"
+                android:centerY="0.96"
                 android:endColor="#00000000"
-                android:gradientRadius="700dp"
-                android:startColor="#0E1B2E"
+                android:gradientRadius="680dp"
+                android:startColor="#0D192B"
                 android:type="radial" />
         </shape>
     </item>

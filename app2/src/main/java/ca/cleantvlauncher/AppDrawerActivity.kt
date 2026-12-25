@@ -12,11 +12,11 @@ import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.SystemClock
-import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -25,7 +25,7 @@ import android.widget.TextView
  * CleanTV App Drawer 2.0.
  * Category filters, favourites, recent launches and a DPAD-first grid.
  * Kept dependency-free: plain LinearLayouts avoid the TV GridView centre-key
- * issue and the RecyclerView dependency that broke earlier builds.
+ * issue and keep builds lean.
  */
 class AppDrawerActivity : Activity() {
 
@@ -37,88 +37,106 @@ class AppDrawerActivity : Activity() {
     private var activeFilter = Filter.ALL
     private var lastLaunchAt = 0L
     private var lastLaunchPkg = ""
+    private var lastFocusedPkg: String? = null
     private lateinit var allApps: List<AppEntry>
     private lateinit var container: LinearLayout
     private lateinit var title: TextView
     private lateinit var subtitle: TextView
+    private lateinit var kicker: TextView
     private lateinit var filterRow: LinearLayout
+    private lateinit var drawerPanel: View
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-        val prefs = getSharedPreferences("clean_tv_prefs", MODE_PRIVATE)
-        window.setDimAmount(prefs.getFloat("drawer_dim_amount", 0.62f).coerceIn(0.25f, 0.85f))
         window.setBackgroundDrawableResource(android.R.color.transparent)
         setContentView(R.layout.activity_drawer)
-        findViewById<View>(R.id.drawer_panel).apply {
-            background?.alpha = (prefs.getInt("drawer_panel_alpha", 94).coerceIn(80, 100) * 255 / 100)
-            layoutParams =
-            android.widget.FrameLayout.LayoutParams(
-                (resources.displayMetrics.widthPixels * 0.88f).toInt(),
-                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
-                Gravity.END
-            )
-        }
-        allApps = loadLaunchableApps(packageManager, packageName)
+
+        drawerPanel = findViewById(R.id.drawer_panel)
         container = findViewById(R.id.drawer_container)
         title = findViewById(R.id.drawer_title)
         subtitle = findViewById(R.id.drawer_subtitle)
+        kicker = findViewById(R.id.drawer_kicker)
         filterRow = findViewById(R.id.drawer_filters)
+
+        applyDrawerTheme()
+        allApps = loadLaunchableApps(packageManager, packageName)
         buildFilters()
-        renderApps(true)
+        renderApps(focusFirst = true)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        applyDrawerTheme()
+        allApps = loadLaunchableApps(packageManager, packageName)
+        buildFilters()
+        renderApps(focusFirst = currentFocus == null)
+    }
+
+    private fun applyDrawerTheme() {
+        val prefs = getSharedPreferences(CleanTVTheme.PREFS_NAME, MODE_PRIVATE)
+        window.setDimAmount(prefs.getFloat("drawer_dim_amount", 0.62f).coerceIn(0.25f, 0.85f))
+        val panelAlpha = prefs.getInt("drawer_panel_alpha", 94)
+        drawerPanel.background = CleanTVTheme.overlaySheetDrawable(this, leftCornerDp = 24, alphaPercent = panelAlpha)
+        drawerPanel.layoutParams = FrameLayout.LayoutParams(
+            (resources.displayMetrics.widthPixels * 0.88f).toInt(),
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            Gravity.END
+        )
+        kicker.setTextColor(CleanTVTheme.accentColor(this))
     }
 
     private fun buildFilters() {
         filterRow.removeAllViews()
         Filter.values().forEach { filter ->
+            val selected = filter == activeFilter
             val chip = TextView(this).apply {
                 text = filter.title
-                textSize = 13f
+                textSize = 12f
                 typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
-                letterSpacing = 0.045f
+                letterSpacing = 0.06f
                 gravity = Gravity.CENTER
-                setTextColor(Color.WHITE)
-                setPadding(dp(17), dp(10), dp(17), dp(10))
+                setTextColor(if (selected) Color.WHITE else CleanTVTheme.textSecondary)
+                setPadding(dp(18), dp(9), dp(18), dp(9))
                 isFocusable = true
                 isFocusableInTouchMode = true
                 contentDescription = "Show ${filter.title.lowercase()} apps"
-                background = chipBackground(false)
-                setOnClickListener {
-                    activeFilter = filter
-                    buildFilters()
-                    renderApps(true)
-                    filterRow.getChildAt(Filter.values().indexOf(filter))?.requestFocus()
+                background = CleanTVTheme.chipDrawable(this@AppDrawerActivity, focused = false, selected = selected)
+                setOnClickListener { selectFilter(filter) }
+                setOnKeyListener { _, keyCode, event ->
+                    if ((keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) &&
+                        event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
+                    ) {
+                        selectFilter(filter)
+                        true
+                    } else false
                 }
                 onFocusChangeListener = View.OnFocusChangeListener { view, focused ->
                     view.animate().scaleX(if (focused) 1.06f else 1f)
                         .scaleY(if (focused) 1.06f else 1f).setDuration(110).start()
-                    view.background = chipBackground(focused || filter == activeFilter)
+                    view.background = CleanTVTheme.chipDrawable(
+                        this@AppDrawerActivity,
+                        focused = focused,
+                        selected = filter == activeFilter
+                    )
+                    setTextColor(if (focused || filter == activeFilter) Color.WHITE else CleanTVTheme.textSecondary)
                 }
             }
             val params = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, dp(42)
+                LinearLayout.LayoutParams.WRAP_CONTENT, dp(40)
             )
             params.marginEnd = dp(9)
             filterRow.addView(chip, params)
         }
-        filterRow.getChildAt(Filter.values().indexOf(activeFilter))?.background =
-            chipBackground(true)
     }
 
-    private fun accentColor(): Int =
-        when (getSharedPreferences("clean_tv_prefs", MODE_PRIVATE).getString("theme_accent", "crimson")) {
-            "blue" -> Color.rgb(55, 145, 220)
-            "green" -> Color.rgb(55, 175, 125)
-            else -> Color.rgb(205, 48, 62)
-        }
-
-    private fun chipBackground(selected: Boolean): GradientDrawable =
-        GradientDrawable().apply {
-            cornerRadius = dp(18).toFloat()
-            setColor(if (selected) Color.rgb(35, 42, 55) else Color.rgb(25, 31, 41))
-            setStroke(dp(if (selected) 2 else 1),
-                if (selected) accentColor() else Color.rgb(91, 105, 122))
-        }
+    private fun selectFilter(filter: Filter) {
+        activeFilter = filter
+        lastFocusedPkg = null
+        buildFilters()
+        renderApps(focusFirst = true)
+        filterRow.getChildAt(Filter.values().indexOf(filter))?.requestFocus()
+    }
 
     private fun renderApps(focusFirst: Boolean) {
         container.removeAllViews()
@@ -137,11 +155,17 @@ class AppDrawerActivity : Activity() {
 
         val entries = ArrayList<AppEntry>()
         if (activeFilter == Filter.ALL || activeFilter == Filter.FAVOURITES) {
-            entries.add(AppEntry(
-                "Edit favourites", "ca.cleantvlauncher.favourites",
-                getDrawable(android.R.drawable.ic_menu_edit)!!, null,
-                Intent(this, FavoritesActivity::class.java)
-            ))
+            val editIcon = getDrawable(R.drawable.ic_edit_favourites)
+                ?: getDrawable(android.R.drawable.ic_menu_edit)!!
+            entries.add(
+                AppEntry(
+                    "Edit favourites",
+                    "ca.cleantvlauncher.favourites",
+                    editIcon,
+                    null,
+                    Intent(this, FavoritesActivity::class.java)
+                )
+            )
         }
         entries.addAll(filtered)
 
@@ -155,11 +179,11 @@ class AppDrawerActivity : Activity() {
         if (entries.isEmpty()) {
             val empty = TextView(this).apply {
                 text = if (activeFilter == Filter.RECENT) "Apps you launch will appear here."
-                    else "No apps in this category."
-                setTextColor(Color.LTGRAY)
-                textSize = 19f
+                else "No apps in this category."
+                setTextColor(CleanTVTheme.textSecondary)
+                textSize = 18f
                 gravity = Gravity.CENTER
-                setPadding(dp(24), dp(36), dp(24), dp(36))
+                setPadding(dp(24), dp(42), dp(24), dp(42))
             }
             container.addView(empty)
             return
@@ -167,22 +191,39 @@ class AppDrawerActivity : Activity() {
 
         val cols = 5
         var firstTile: View? = null
+        var restoreTile: View? = null
         entries.chunked(cols).forEach { row ->
             val rowLayout = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
+                clipChildren = false
+                clipToPadding = false
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 )
             }
             row.forEach { app ->
+                val isUtility = app.packageName == "ca.cleantvlauncher.favourites"
                 val tile = LayoutInflater.from(this)
                     .inflate(R.layout.item_drawer_app, rowLayout, false)
-                tile.findViewById<ImageView>(R.id.drawer_app_banner)
-                    .setImageDrawable(if (app.hasCustomIcon) app.icon else createFallbackIcon(app.label))
+                tile.background = CleanTVTheme.cardDrawable(this, focused = false, radiusDp = 14)
+
+                val iconView = tile.findViewById<ImageView>(R.id.drawer_app_banner)
+                iconView.background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dp(16).toFloat()
+                    setColor(if (isUtility) Color.rgb(44, 38, 28) else Color.rgb(31, 38, 51))
+                    setStroke(
+                        dp(1),
+                        if (isUtility) Color.argb(140, 255, 211, 77) else Color.argb(115, 92, 108, 132)
+                    )
+                }
+                iconView.setImageDrawable(if (app.hasCustomIcon) app.icon else createFallbackIcon(app.label))
+
                 tile.findViewById<TextView>(R.id.drawer_app_label).apply {
                     text = app.label
                     typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+                    setTextColor(if (isUtility) Color.rgb(255, 224, 130) else Color.WHITE)
                 }
                 tile.contentDescription = app.label
                 tile.isFocusable = true
@@ -192,9 +233,10 @@ class AppDrawerActivity : Activity() {
                 )
                 params.marginStart = dp(6)
                 params.marginEnd = dp(6)
-                params.topMargin = dp(7)
-                params.bottomMargin = dp(7)
+                params.topMargin = dp(6)
+                params.bottomMargin = dp(6)
                 tile.layoutParams = params
+
                 tile.setOnClickListener { launchApp(app) }
                 tile.setOnKeyListener { _, keyCode, event ->
                     if ((keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
@@ -206,23 +248,33 @@ class AppDrawerActivity : Activity() {
                     } else false
                 }
                 tile.onFocusChangeListener = View.OnFocusChangeListener { view, focused ->
-                    val scale = if (focused) 1.07f else 1f
-                    view.animate().scaleX(scale).scaleY(scale).setDuration(130).start()
+                    val scale = if (focused) 1.06f else 1f
+                    view.animate().scaleX(scale).scaleY(scale).setDuration(125).start()
                     view.elevation = if (focused) dp(7).toFloat() else 0f
+                    view.background = CleanTVTheme.cardDrawable(this, focused = focused, radiusDp = 14)
+                    if (focused) lastFocusedPkg = app.packageName
                 }
                 rowLayout.addView(tile)
-                if (firstTile == null && app.packageName != "ca.cleantvlauncher.favourites") {
+                if (firstTile == null && !isUtility) {
                     firstTile = tile
+                }
+                if (app.packageName == lastFocusedPkg) {
+                    restoreTile = tile
                 }
             }
             repeat(cols - row.size) {
-                rowLayout.addView(View(this), LinearLayout.LayoutParams(
-                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
-                ))
+                rowLayout.addView(
+                    View(this),
+                    LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        marginStart = dp(6)
+                        marginEnd = dp(6)
+                    }
+                )
             }
             container.addView(rowLayout)
         }
-        if (focusFirst) firstTile?.post { firstTile?.requestFocus() }
+        val focusTarget = restoreTile ?: if (focusFirst) firstTile else null
+        focusTarget?.post { focusTarget.requestFocus() }
     }
 
     /** Draw a consistent CleanTV monogram for apps with generic system icons. */
@@ -239,7 +291,7 @@ class AppDrawerActivity : Activity() {
         canvas.drawRoundRect(bounds, radius, radius, background)
 
         val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = accentColor()
+            color = CleanTVTheme.accentColor(this@AppDrawerActivity)
             style = Paint.Style.STROKE
             strokeWidth = dp(2).toFloat()
         }
@@ -269,18 +321,26 @@ class AppDrawerActivity : Activity() {
         if (app.packageName == lastLaunchPkg && now - lastLaunchAt < 500) return
         lastLaunchAt = now
         lastLaunchPkg = app.packageName
+        lastFocusedPkg = app.packageName
         try {
             startActivity(app.launch)
             recordAppLaunch(this, app.packageName)
-            // Preserve the existing behaviour: returning from an app goes home.
-            finish()
+            // Keep returning from an app going straight Home, except when opening Edit Favourites.
+            if (app.packageName != "ca.cleantvlauncher.favourites") {
+                finish()
+            }
         } catch (_: Exception) {
             // A broken launch intent must never close the drawer.
         }
     }
 
-    private fun dp(value: Int): Int =
-        TypedValue.applyDimension(
-            TypedValue.COMPLEX_UNIT_DIP, value.toFloat(), resources.displayMetrics
-        ).toInt()
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_ESCAPE) {
+            finish()
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    private fun dp(value: Int): Int = CleanTVTheme.dp(this, value)
 }

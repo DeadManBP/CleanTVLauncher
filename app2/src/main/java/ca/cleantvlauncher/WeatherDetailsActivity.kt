@@ -1,12 +1,12 @@
 package ca.cleantvlauncher
 
 import android.app.Activity
-import android.graphics.Color
-import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Bundle
+import android.text.Html
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -19,9 +19,6 @@ import java.util.Locale
 
 /** Right-side ECCC weather detail overlay. */
 class WeatherDetailsActivity : Activity() {
-    private val accent = Color.rgb(220, 50, 68)
-    private val panel = Color.rgb(18, 22, 30)
-    private val muted = Color.rgb(157, 167, 181)
     private lateinit var content: LinearLayout
     private lateinit var status: TextView
 
@@ -33,33 +30,55 @@ class WeatherDetailsActivity : Activity() {
         val scrim = FrameLayout(this)
         val side = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(25), dp(24), dp(25), dp(20))
-            background = GradientDrawable().apply {
-                setColor(panel)
-                cornerRadii = floatArrayOf(dp(20).toFloat(), dp(20).toFloat(), 0f, 0f, 0f, 0f, dp(20).toFloat(), dp(20).toFloat())
-                setStroke(dp(1), Color.rgb(68, 45, 53))
-            }
+            clipChildren = false
+            clipToPadding = false
+            setPadding(dp(26), dp(26), dp(26), dp(22))
+            background = CleanTVTheme.overlaySheetDrawable(this@WeatherDetailsActivity, leftCornerDp = 22, alphaPercent = 96)
             elevation = dp(18).toFloat()
         }
-        side.addView(label("CLEANTV  /  WEATHER", accent, 12f, true))
-        side.addView(label("Brockville", Color.WHITE, 30f, true))
-        side.addView(label("ENVIRONMENT AND CLIMATE CHANGE CANADA", muted, 10f, true))
-        status = label("Loading latest conditions…", muted, 12f, false)
+        side.addView(label("CLEANTV  /  WEATHER", CleanTVTheme.accentColor(this), 11f, true).apply {
+            letterSpacing = 0.16f
+        })
+        side.addView(label("Brockville", CleanTVTheme.textPrimary, 30f, true).apply {
+            setPadding(0, dp(3), 0, dp(2))
+        })
+        side.addView(label("ENVIRONMENT AND CLIMATE CHANGE CANADA", CleanTVTheme.textMuted, 10f, true).apply {
+            letterSpacing = 0.10f
+        })
+        status = label("Loading latest conditions…", CleanTVTheme.textSecondary, 12f, false)
         status.setPadding(0, dp(10), 0, dp(12))
         side.addView(status)
-        val scroll = ScrollView(this).apply { isFillViewport = true; isFocusable = false }
-        content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            isFocusable = false
+            clipChildren = false
+            clipToPadding = false
+        }
+        content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = false
+            clipToPadding = false
+        }
         scroll.addView(content)
         side.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
-        side.addView(label("BACK  /  CLOSE", muted, 12f, true).apply {
+        side.addView(label("BACK  /  CLOSE", CleanTVTheme.textMuted, 11f, true).apply {
             gravity = Gravity.CENTER
+            letterSpacing = 0.12f
             setPadding(0, dp(14), 0, 0)
         })
-        val width = minOf(dp(560), (resources.displayMetrics.widthPixels * 0.43f).toInt())
+        val width = minOf(dp(560), (resources.displayMetrics.widthPixels * 0.44f).toInt())
         scrim.addView(side, FrameLayout.LayoutParams(width, -1, Gravity.END))
         setContentView(scrim)
         loadWeatherDetails()
     }
+
+    @Suppress("DEPRECATION")
+    private fun htmlToText(html: String): String =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            Html.fromHtml(html, Html.FROM_HTML_MODE_LEGACY).toString()
+        } else {
+            Html.fromHtml(html).toString()
+        }
 
     private fun loadWeatherDetails() {
         Thread {
@@ -77,11 +96,12 @@ class WeatherDetailsActivity : Activity() {
                 val days = dayPattern.findAll(forecast).take(5).map { it.groupValues[1] to it.groupValues[2].trim() }.toList()
                 val hourlyRows = parseHourlyRows(hourlyHtml).take(8)
                 runOnUiThread {
+                    content.removeAllViews()
                     status.text = "Updated " + SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date())
                     addSection("CURRENT CONDITIONS")
-                    addMetric("Temperature", current + "°C")
-                    addMetric("Humidity", humidity + "%")
-                    addMetric("Dew point", dew + "°C")
+                    addMetric("Temperature", "$current°C")
+                    addMetric("Humidity", "$humidity%")
+                    addMetric("Dew point", "$dew°C")
                     addMetric("Wind", wind)
                     addSection("HOURLY FORECAST")
                     if (hourlyRows.isEmpty()) addMetric("Hourly data", "Not available right now")
@@ -89,7 +109,6 @@ class WeatherDetailsActivity : Activity() {
                     addSection("5-DAY OUTLOOK")
                     if (days.isEmpty()) addMetric("Forecast", "Not available right now")
                     days.forEachIndexed { index, item -> addMetric("DAY " + (index + 1), item.first + "°  ·  " + item.second) }
-                    // Give the TV remote an obvious starting selection when the panel opens.
                     content.post { content.getChildAt(1)?.requestFocus() }
                 }
             } catch (e: Exception) {
@@ -121,8 +140,7 @@ class WeatherDetailsActivity : Activity() {
         return rows.mapNotNull { row ->
             val cells = Regex("(?is)<t[dh]\\b[^>]*>(.*?)</t[dh]>").findAll(row.groupValues[1])
                 .map { cell ->
-                    @Suppress("DEPRECATION")
-                    android.text.Html.fromHtml(cell.groupValues[1]).toString()
+                    htmlToText(cell.groupValues[1])
                         .replace('\u00A0', ' ').replace(Regex("\\s+"), " ").trim()
                 }.toList()
             if (cells.size < 6 || !Regex("\\d{2}:\\d{2}").matches(cells[0])) null
@@ -151,15 +169,17 @@ class WeatherDetailsActivity : Activity() {
             setRequestProperty("Accept", "text/html")
         }
         return try {
-            @Suppress("DEPRECATION")
-            android.text.Html.fromHtml(connection.inputStream.bufferedReader().use { it.readText() }).toString()
+            htmlToText(connection.inputStream.bufferedReader().use { it.readText() })
                 .replace('\u00A0', ' ')
                 .replace(Regex("[ \\t]+"), " ")
         } finally { connection.disconnect() }
     }
 
     private fun addSection(title: String) {
-        content.addView(label(title, accent, 11f, true).apply { setPadding(0, dp(13), 0, dp(7)) })
+        content.addView(label(title, CleanTVTheme.accentColor(this), 11f, true).apply {
+            letterSpacing = 0.14f
+            setPadding(0, dp(13), 0, dp(7))
+        })
     }
 
     private fun addMetric(name: String, value: String) {
@@ -167,34 +187,27 @@ class WeatherDetailsActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             isFocusable = true
             isClickable = true
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-            background = metricBackground(false)
+            setPadding(dp(14), dp(9), dp(14), dp(9))
+            background = CleanTVTheme.cardDrawable(this@WeatherDetailsActivity, focused = false, radiusDp = 10)
             setOnFocusChangeListener { view, hasFocus ->
-                view.background = metricBackground(hasFocus)
-                view.scaleX = if (hasFocus) 1.025f else 1f
-                view.scaleY = if (hasFocus) 1.025f else 1f
+                view.background = CleanTVTheme.cardDrawable(this@WeatherDetailsActivity, focused = hasFocus, radiusDp = 10)
+                view.animate().scaleX(if (hasFocus) 1.025f else 1f)
+                    .scaleY(if (hasFocus) 1.025f else 1f)
+                    .setDuration(120)
+                    .start()
                 view.elevation = if (hasFocus) dp(8).toFloat() else 0f
             }
         }
-        row.addView(label(name.uppercase(Locale.getDefault()), muted, 10f, true))
-        row.addView(label(value, Color.WHITE, 15f, false).apply { setPadding(0, dp(3), 0, 0) })
+        row.addView(label(name.uppercase(Locale.getDefault()), CleanTVTheme.textMuted, 10f, true))
+        row.addView(label(value, CleanTVTheme.textPrimary, 15f, false).apply { setPadding(0, dp(3), 0, 0) })
         content.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(7) })
-    }
-
-    private fun metricBackground(focused: Boolean) = GradientDrawable().apply {
-        cornerRadius = dp(8).toFloat()
-        setColor(if (focused) Color.rgb(63, 29, 39) else Color.rgb(29, 35, 45))
-        setStroke(
-            dp(if (focused) 2 else 1),
-            if (focused) accent else Color.rgb(55, 64, 78)
-        )
     }
 
     private fun label(value: String, color: Int, size: Float, bold: Boolean) = TextView(this).apply {
         text = value
         textSize = size
         setTextColor(color)
-        typeface = Typeface.create("sans-serif-condensed", if (bold) Typeface.BOLD else Typeface.NORMAL)
+        typeface = android.graphics.Typeface.create("sans-serif-condensed", if (bold) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
@@ -205,5 +218,5 @@ class WeatherDetailsActivity : Activity() {
     @Deprecated("Back closes the overlay")
     override fun onBackPressed() { finish() }
 
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+    private fun dp(value: Int): Int = CleanTVTheme.dp(this, value)
 }

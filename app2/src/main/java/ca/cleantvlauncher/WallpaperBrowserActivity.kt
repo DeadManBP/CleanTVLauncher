@@ -2,8 +2,8 @@ package ca.cleantvlauncher
 
 import android.app.Activity
 import android.content.ContentUris
-import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -19,47 +19,70 @@ import java.io.FileOutputStream
 
 /** A simple DPAD-friendly image browser using MediaStore, not the Files app. */
 class WallpaperBrowserActivity : Activity() {
-    private val prefs by lazy { getSharedPreferences("clean_tv_prefs", MODE_PRIVATE) }
+    private val prefs by lazy { getSharedPreferences(CleanTVTheme.PREFS_NAME, MODE_PRIVATE) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(40), dp(24), dp(40), dp(24))
-            setBackgroundColor(Color.rgb(15, 16, 20))
+            setPadding(dp(40), dp(26), dp(40), dp(24))
+            setBackgroundResource(R.drawable.wallpaper_gradient)
         }
         root.addView(TextView(this).apply {
+            text = "CLEANTV  /  WALLPAPER"
+            textSize = 11f
+            letterSpacing = 0.16f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(CleanTVTheme.accentColor(this@WallpaperBrowserActivity))
+        })
+        root.addView(TextView(this).apply {
             text = "Choose a wallpaper"
-            textSize = 30f
+            textSize = 32f
+            typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
             setTextColor(Color.WHITE)
-            setPadding(0, 0, 0, dp(8))
+            setPadding(0, dp(2), 0, dp(4))
         })
         root.addView(TextView(this).apply {
             text = "Select an image using the remote. Newest images appear first."
-            textSize = 16f
-            setTextColor(Color.LTGRAY)
-            setPadding(0, 0, 0, dp(18))
+            textSize = 14f
+            setTextColor(CleanTVTheme.textSecondary)
+            setPadding(0, 0, 0, dp(16))
         })
         val list = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             isFocusable = false
+            clipChildren = false
+            clipToPadding = false
         }
         val scroll = ScrollView(this).apply {
             isFillViewport = true
             isFocusable = false
             isFocusableInTouchMode = false
+            clipChildren = false
+            clipToPadding = false
+            isVerticalScrollBarEnabled = false
             addView(list)
         }
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(TextView(this).apply {
+            text = "BACK  /  CANCEL"
+            textSize = 11f
+            letterSpacing = 0.12f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setTextColor(CleanTVTheme.textMuted)
+            setPadding(0, dp(12), 0, 0)
+        })
         setContentView(root)
 
         val images = queryImages()
         if (images.isEmpty()) {
             list.addView(TextView(this).apply {
-                text = "No images found. Make sure the wallpaper image is saved on the TV and CleanTV has storage access."
-                textSize = 20f
-                setTextColor(Color.WHITE)
-                setPadding(dp(12), dp(20), dp(12), dp(20))
+                text = "No images found. Make sure a wallpaper image is saved on the TV and CleanTV has storage access."
+                textSize = 17f
+                setTextColor(CleanTVTheme.textSecondary)
+                setPadding(dp(18), dp(20), dp(18), dp(20))
+                background = CleanTVTheme.cardDrawable(this@WallpaperBrowserActivity, focused = false, radiusDp = 12)
             })
             return
         }
@@ -69,18 +92,20 @@ class WallpaperBrowserActivity : Activity() {
                 gravity = Gravity.CENTER_VERTICAL
                 isFocusable = true
                 isFocusableInTouchMode = true
-                setPadding(dp(12), dp(8), dp(12), dp(8))
-                setBackgroundColor(Color.rgb(35, 36, 42))
+                setPadding(dp(12), dp(10), dp(16), dp(10))
+                background = CleanTVTheme.cardDrawable(this@WallpaperBrowserActivity, focused = false, radiusDp = 13)
                 layoutParams = LinearLayout.LayoutParams(-1, dp(112)).apply {
-                    bottomMargin = dp(8)
+                    bottomMargin = dp(9)
                 }
             }
             val preview = ImageView(this).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
-                layoutParams = LinearLayout.LayoutParams(dp(150), dp(92))
+                layoutParams = LinearLayout.LayoutParams(dp(158), dp(90))
+                clipToOutline = true
+                background = CleanTVTheme.cardDrawable(this@WallpaperBrowserActivity, focused = false, radiusDp = 9)
                 try {
                     if (Build.VERSION.SDK_INT >= 29) {
-                        setImageBitmap(contentResolver.loadThumbnail(item.uri, android.util.Size(300, 184), null))
+                        setImageBitmap(contentResolver.loadThumbnail(item.uri, android.util.Size(316, 180), null))
                     } else {
                         contentResolver.openInputStream(item.uri).use { setImageBitmap(android.graphics.BitmapFactory.decodeStream(it)) }
                     }
@@ -89,19 +114,34 @@ class WallpaperBrowserActivity : Activity() {
                 }
             }
             row.addView(preview)
-            row.addView(TextView(this).apply {
-                text = item.name
-                textSize = 18f
-                setTextColor(Color.WHITE)
-                maxLines = 2
+            val textCol = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(18), 0, 0, 0)
                 layoutParams = LinearLayout.LayoutParams(0, -1, 1f)
+            }
+            textCol.addView(TextView(this).apply {
+                text = item.name
+                textSize = 18f
+                typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+                setTextColor(Color.WHITE)
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
             })
+            textCol.addView(TextView(this).apply {
+                text = "Press OK to set as home wallpaper"
+                textSize = 13f
+                setTextColor(CleanTVTheme.textSecondary)
+                setPadding(0, dp(3), 0, 0)
+            })
+            row.addView(textCol)
             row.setOnFocusChangeListener { view, focused ->
-                view.setBackgroundColor(if (focused) Color.rgb(190, 42, 55) else Color.rgb(35, 36, 42))
-                view.scaleX = if (focused) 1.015f else 1f
-                view.scaleY = if (focused) 1.015f else 1f
+                view.background = CleanTVTheme.cardDrawable(this@WallpaperBrowserActivity, focused = focused, radiusDp = 13)
+                view.animate().scaleX(if (focused) 1.015f else 1f)
+                    .scaleY(if (focused) 1.015f else 1f)
+                    .setDuration(120)
+                    .start()
+                view.elevation = if (focused) dp(6).toFloat() else 0f
             }
             row.setOnClickListener { importImage(item.uri) }
             list.addView(row)
@@ -151,5 +191,5 @@ class WallpaperBrowserActivity : Activity() {
         }
     }
 
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+    private fun dp(value: Int): Int = CleanTVTheme.dp(this, value)
 }
