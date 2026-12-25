@@ -1,7 +1,11 @@
 package ca.cleantvlauncher
 
+import android.Manifest
 import android.app.Activity
 import android.content.ContentUris
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Typeface
 import android.net.Uri
@@ -16,10 +20,15 @@ import android.widget.ScrollView
 import android.widget.TextView
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
-/** A simple DPAD-friendly image browser using MediaStore, not the Files app. */
+/** A simple DPAD-friendly image browser using MediaStore with asynchronous thumbnails. */
 class WallpaperBrowserActivity : Activity() {
     private val prefs by lazy { getSharedPreferences(CleanTVTheme.PREFS_NAME, MODE_PRIVATE) }
+    private lateinit var list: LinearLayout
+    private val closed = AtomicBoolean(false)
+    private val thumbnailExecutor = Executors.newFixedThreadPool(2)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -48,7 +57,7 @@ class WallpaperBrowserActivity : Activity() {
             setTextColor(CleanTVTheme.textSecondary)
             setPadding(0, 0, 0, dp(16))
         })
-        val list = LinearLayout(this).apply {
+        list = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             isFocusable = false
             clipChildren = false
@@ -75,17 +84,56 @@ class WallpaperBrowserActivity : Activity() {
         })
         setContentView(root)
 
+        if (!hasStoragePermission() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            requestPermissions(arrayOf(requiredStoragePermission()), REQUEST_STORAGE)
+        } else {
+            populateImages()
+        }
+    }
+
+    override fun onDestroy() {
+        closed.set(true)
+        thumbnailExecutor.shutdownNow()
+        super.onDestroy()
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQUEST_STORAGE) {
+            populateImages()
+        }
+    }
+
+    private fun requiredStoragePermission(): String =
+        if (Build.VERSION.SDK_INT >= 33) "android.permission.READ_MEDIA_IMAGES"
+        else Manifest.permission.READ_EXTERNAL_STORAGE
+
+    private fun hasStoragePermission(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
+            checkSelfPermission(requiredStoragePermission()) == PackageManager.PERMISSION_GRANTED
+
+    private fun populateImages() {
+        list.removeAllViews()
         val images = queryImages()
         if (images.isEmpty()) {
             list.addView(TextView(this).apply {
-                text = "No images found. Make sure a wallpaper image is saved on the TV and CleanTV has storage access."
-                textSize = 17f
+                text = if (hasStoragePermission()) {
+                    "No images found. Send a JPG or PNG image to the TV (for example via Send Files to TV) and reopen Choose wallpaper."
+                } else {
+                    "Storage permission is required to browse images on your TV."
+                }
+                textSize = 16f
                 setTextColor(CleanTVTheme.textSecondary)
                 setPadding(dp(18), dp(20), dp(18), dp(20))
                 background = CleanTVTheme.cardDrawable(this@WallpaperBrowserActivity, focused = false, radiusDp = 12)
             })
             return
         }
+
         images.forEachIndexed { index, item ->
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -103,17 +151,11 @@ class WallpaperBrowserActivity : Activity() {
                 layoutParams = LinearLayout.LayoutParams(dp(158), dp(90))
                 clipToOutline = true
                 background = CleanTVTheme.cardDrawable(this@WallpaperBrowserActivity, focused = false, radiusDp = 9)
-                try {
-                    if (Build.VERSION.SDK_INT >= 29) {
-                        setImageBitmap(contentResolver.loadThumbnail(item.uri, android.util.Size(316, 180), null))
-                    } else {
-                        contentResolver.openInputStream(item.uri).use { setImageBitmap(android.graphics.BitmapFactory.decodeStream(it)) }
-                    }
-                } catch (_: Exception) {
-                    setImageResource(android.R.drawable.ic_menu_gallery)
-                }
+                setImageResource(android.R.drawable.ic_menu_gallery)
             }
+            loadThumbnailAsync(item.uri, preview)
             row.addView(preview)
+
             val textCol = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -150,6 +192,40 @@ class WallpaperBrowserActivity : Activity() {
         list.post { list.findViewWithTag<View>("first-image")?.requestFocus() }
     }
 
+    private fun loadThumbnailAsync(uri: Uri, target: ImageView) {
+        thumbnailExecutor.execute {
+            if (closed.get()) return@execute
+            val bmp: Bitmap? = try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    contentResolver.loadThumbnail(uri, android.util.Size(316, 180), null)
+                } else {
+                    decodeSampledUri(uri, 316, 180)
+                }
+            } catch (_: Exception) {
+                null
+            }
+            if (bmp != null && !closed.get()) {
+                runOnUiThread {
+                    if (!closed.get() && !isFinishing && !isDestroyed) {
+                        target.setImageBitmap(bmp)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun decodeSampledUri(uri: Uri, reqW: Int, reqH: Int): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        while (bounds.outWidth / (sample * 2) >= reqW && bounds.outHeight / (sample * 2) >= reqH) {
+            sample *= 2
+        }
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        return contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+    }
+
     private data class ImageItem(val uri: Uri, val name: String)
 
     private fun queryImages(): List<ImageItem> {
@@ -169,7 +245,9 @@ class WallpaperBrowserActivity : Activity() {
                     result.add(ImageItem(ContentUris.withAppendedId(collection, id), name))
                 }
             }
-        } catch (_: SecurityException) { }
+        } catch (_: SecurityException) {
+            // Handled via empty state message.
+        }
         return result
     }
 
@@ -192,4 +270,8 @@ class WallpaperBrowserActivity : Activity() {
     }
 
     private fun dp(value: Int): Int = CleanTVTheme.dp(this, value)
+
+    companion object {
+        private const val REQUEST_STORAGE = 4105
+    }
 }

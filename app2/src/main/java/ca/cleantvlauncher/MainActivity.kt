@@ -3,6 +3,7 @@ package ca.cleantvlauncher
 import android.Manifest
 import android.app.Activity
 import android.content.ComponentName
+import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -18,6 +19,10 @@ import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.TrafficStats
 import android.os.Build
 import android.os.Bundle
@@ -25,6 +30,7 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.MediaStore
 import android.text.Html
 import android.util.TypedValue
 import android.view.KeyEvent
@@ -41,6 +47,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Clean TV v2 — tvOS-style apps-only Android TV launcher.
@@ -72,18 +79,26 @@ class MainActivity : Activity() {
     private lateinit var mediaPrevious: TextView
     private lateinit var mediaPlayPause: TextView
     private lateinit var mediaNext: TextView
+
     private var mediaSessionManager: MediaSessionManager? = null
     private var activeMediaController: MediaController? = null
     private var lastFocusedDockPkg: String? = null
+    private var lastDockStateKey: String? = null
+    private var lastWallpaperSourceKey: String? = null
+    private var lastWeatherSuccessAt = 0L
+    private val wallpaperLoadGeneration = AtomicInteger(0)
+
+    private var connectivityCallback: ConnectivityManager.NetworkCallback? = null
+
     private var lastRxBytes = TrafficStats.getTotalRxBytes()
     private var lastTxBytes = TrafficStats.getTotalTxBytes()
     private var lastNetworkSampleAt = SystemClock.elapsedRealtime()
-    // Guard against the same app being launched twice from two handlers
-    // firing for one centre press (tile key handler + tile click + Activity).
+
     private var lastLaunchAt = 0L
     private var lastLaunchPkg = ""
     private val clockHandler = Handler(Looper.getMainLooper())
     private val weatherRefreshInProgress = AtomicBoolean(false)
+
     private val clockTick = object : Runnable {
         override fun run() {
             applyClockAndDateOptions()
@@ -189,6 +204,8 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
         initializeAppDiscovery(this)
+        Thread { AppUpdateManager.clearCachedApks(applicationContext) }.start()
+
         dock = findViewById(R.id.app_dock)
         dockScroll = findViewById(R.id.dock_scroll)
         clock = findViewById(R.id.clock)
@@ -198,7 +215,6 @@ class MainActivity : Activity() {
         heroKicker = findViewById(R.id.hero_kicker)
         heroDot = findViewById(R.id.hero_dot)
         heroCard = findViewById(R.id.hero_card)
-        // Match the industrial CleanTV typography across the home screen.
         clock.typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
         clock.letterSpacing = 0.015f
         dateView.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
@@ -254,7 +270,6 @@ class MainActivity : Activity() {
         mediaNext.setOnClickListener { sendMediaCommand { it.skipToNext() } }
         mediaSessionManager = getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager
 
-        // Render the last successful result immediately; networking refreshes it in the background.
         WeatherCache.load(this)?.let { cached ->
             weatherIcon.text = cached.icon
             weatherTemp.text = cached.temperature
@@ -272,7 +287,13 @@ class MainActivity : Activity() {
                     .start()
                 view.elevation = if (focused) dp(6).toFloat() else 0f
             }
-            setOnClickListener { startActivity(Intent(this@MainActivity, WeatherDetailsActivity::class.java)) }
+            setOnClickListener {
+                val now = SystemClock.uptimeMillis()
+                if (now - lastLaunchAt >= 450L) {
+                    lastLaunchAt = now
+                    startActivity(Intent(this@MainActivity, WeatherDetailsActivity::class.java))
+                }
+            }
             setOnKeyListener { _, keyCode, event ->
                 if ((keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) &&
                     event.action == KeyEvent.ACTION_UP
@@ -284,15 +305,37 @@ class MainActivity : Activity() {
         }
 
         applyThemeSurfaces()
-        loadDock()
-        maybeRequestStoragePermission()
-        loadWallpaper()
+        loadDock(force = true)
+        loadWallpaperIfNeeded()
         applyHomeLayoutOptions()
         positionDockConsistently()
-        clockHandler.post(clockTick)
+        registerWifiRecoveryCallback()
         clockHandler.post(weatherTick)
-        clockHandler.post(networkTick)
-        clockHandler.post(mediaTick)
+    }
+
+    /** Auto-refresh weather when Wi-Fi connects and internet validates (e.g. cold TV boot). */
+    private fun registerWifiRecoveryCallback() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return
+        try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+            val request = NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build()
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                    if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
+                        val ageMs = System.currentTimeMillis() - lastWeatherSuccessAt
+                        if (lastWeatherSuccessAt == 0L || ageMs > 15 * 60 * 1000L) {
+                            clockHandler.post { loadWeather() }
+                        }
+                    }
+                }
+            }
+            cm.registerNetworkCallback(request, callback)
+            connectivityCallback = callback
+        } catch (_: Exception) {
+            // Weather polling continues on its periodic fallback.
+        }
     }
 
     /** Single launch path, with a 500 ms guard against double-firing. */
@@ -309,11 +352,29 @@ class MainActivity : Activity() {
         }
     }
 
-    /** Backup only: the focused tile's own key/click handlers are primary. */
+    private fun isRealUserApp(app: AppEntry): Boolean =
+        !app.packageName.startsWith("ca.cleantvlauncher.") &&
+            app.packageName != "com.android.tv.settings"
+
+    private fun openQuickActionsForFocusedTile(): Boolean {
+        val app = currentFocus?.tag as? AppEntry ?: return false
+        if (!isRealUserApp(app)) return false
+        AppActionsDialog.show(
+            this,
+            app,
+            onLaunch = { launchApp(app) },
+            onChanged = { loadDock(force = true) }
+        )
+        return true
+    }
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_MENU && event?.repeatCount == 0) {
+            if (openQuickActionsForFocusedTile()) return true
+        }
         if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) {
             val focused = currentFocus
-            if (focused != null && focused.tag is AppEntry) {
+            if (focused != null && focused.tag is AppEntry && event?.repeatCount == 0) {
                 launchApp(focused.tag as AppEntry)
                 return true
             }
@@ -323,23 +384,33 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        // Apply theme, clock/date, and layout preferences immediately when returning from Settings.
         applyThemeSurfaces()
         applyClockAndDateOptions()
         applyHomeLayoutOptions()
-        loadDock()
-        loadWallpaper()
+        loadDock(force = false)
+        loadWallpaperIfNeeded()
         refreshNowPlaying()
+
+        lastRxBytes = TrafficStats.getTotalRxBytes()
+        lastTxBytes = TrafficStats.getTotalTxBytes()
+        lastNetworkSampleAt = SystemClock.elapsedRealtime()
+
+        clockHandler.removeCallbacks(clockTick)
+        clockHandler.removeCallbacks(networkTick)
         clockHandler.removeCallbacks(mediaTick)
+        clockHandler.post(clockTick)
+        clockHandler.postDelayed(networkTick, 1500L)
         clockHandler.post(mediaTick)
     }
 
     override fun onPause() {
+        clockHandler.removeCallbacks(clockTick)
+        clockHandler.removeCallbacks(networkTick)
         clockHandler.removeCallbacks(mediaTick)
         super.onPause()
     }
 
-    /** Read active TV media sessions when notification access has been granted. */
+    /** Read active or paused TV media sessions when notification access has been granted. */
     private fun refreshNowPlaying() {
         try {
             val sessions = mediaSessionManager?.getActiveSessions(
@@ -349,7 +420,8 @@ class MainActivity : Activity() {
                 val state = session.playbackState?.state
                 state == PlaybackState.STATE_PLAYING ||
                     state == PlaybackState.STATE_BUFFERING ||
-                    state == PlaybackState.STATE_CONNECTING
+                    state == PlaybackState.STATE_CONNECTING ||
+                    (state == PlaybackState.STATE_PAUSED && session.metadata != null)
             }
             if (active == null) {
                 activeMediaController = null
@@ -369,10 +441,12 @@ class MainActivity : Activity() {
             } catch (_: Exception) {
                 active.packageName.substringAfterLast('.')
             }
+            val isPaused = active.playbackState?.state == PlaybackState.STATE_PAUSED
+            val statusWord = if (isPaused) "❚❚  PAUSED" else "▶  NOW PLAYING"
             nowPlayingView.text = if (artist.isNullOrBlank()) {
-                "▶  NOW PLAYING  ·  $appName\n$title"
+                "$statusWord  ·  $appName\n$title"
             } else {
-                "▶  NOW PLAYING  ·  $appName\n$title  •  $artist"
+                "$statusWord  ·  $appName\n$title  •  $artist"
             }
             nowPlayingView.visibility = View.VISIBLE
             nowPlayingPanel.visibility = View.VISIBLE
@@ -394,7 +468,6 @@ class MainActivity : Activity() {
         } catch (_: IllegalStateException) {
             // Ignore sessions that stop while a remote command is being sent.
         }
-        // Let the media app process the command before querying its session again.
         clockHandler.postDelayed({ refreshNowPlaying() }, 900)
     }
 
@@ -403,8 +476,6 @@ class MainActivity : Activity() {
             state?.state == PlaybackState.STATE_BUFFERING
         mediaPlayPause.text = if (playing) "❚❚" else "▶"
         mediaPlayPause.contentDescription = if (playing) "Pause" else "Play"
-        // Keep all controls focusable even when the session does not advertise an action.
-        // Some TV apps expose incomplete action flags but still handle transport commands.
         listOf(mediaPrevious, mediaPlayPause, mediaNext).forEach {
             it.isEnabled = true
             it.isFocusable = true
@@ -419,7 +490,7 @@ class MainActivity : Activity() {
         val now = SystemClock.elapsedRealtime()
         val elapsedSeconds = ((now - lastNetworkSampleAt).coerceAtLeast(1L)) / 1000.0
         if (rx < 0L || tx < 0L || lastRxBytes < 0L || lastTxBytes < 0L) {
-            networkSpeed.text = "NETWORK  ·  UNAVAILABLE"
+            networkSpeed.text = "WI-FI  ·  SPEED UNAVAILABLE"
         } else {
             val down = ((rx - lastRxBytes).coerceAtLeast(0L) / elapsedSeconds).toLong()
             val up = ((tx - lastTxBytes).coerceAtLeast(0L) / elapsedSeconds).toLong()
@@ -458,7 +529,7 @@ class MainActivity : Activity() {
                     connectTimeout = 10000
                     readTimeout = 10000
                     setRequestProperty("Accept", "text/html")
-                    setRequestProperty("User-Agent", "CleanTVLauncher/2.0 (Android TV)")
+                    setRequestProperty("User-Agent", "CleanTVLauncher/2.1 (Android TV)")
                 }
                 val html = connection.inputStream.bufferedReader().use { it.readText() }
                 val pageText = htmlToPlainText(html)
@@ -505,11 +576,14 @@ class MainActivity : Activity() {
                 } else {
                     "Brockville forecast"
                 }
+                val now = System.currentTimeMillis()
+                lastWeatherSuccessAt = now
                 WeatherCache.save(
                     this,
-                    CachedWeather(icon, "${temperature}°C", condition, highLow, System.currentTimeMillis())
+                    CachedWeather(icon, "${temperature}°C", condition, highLow, now)
                 )
                 runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
                     weatherIcon.text = icon
                     weatherTemp.text = "${temperature}°C"
                     weatherCondition.text = condition
@@ -519,6 +593,7 @@ class MainActivity : Activity() {
                 android.util.Log.e("CleanTVWeather", "ECCC weather refresh failed", e)
                 val cached = WeatherCache.load(this)
                 runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
                     if (cached != null) {
                         weatherIcon.text = cached.icon
                         weatherTemp.text = cached.temperature
@@ -528,7 +603,7 @@ class MainActivity : Activity() {
                         weatherIcon.text = "☁"
                         weatherTemp.text = "--°"
                         weatherCondition.text = "Weather unavailable"
-                        weatherHighLow.text = "Check internet connection"
+                        weatherHighLow.text = "Waiting for Wi-Fi"
                     }
                 }
             } finally {
@@ -540,10 +615,6 @@ class MainActivity : Activity() {
 
     private fun dp(value: Int): Int = CleanTVTheme.dp(this, value)
 
-    /**
-     * Keep the dock at a stable point on the screen even if Android TV
-     * reports a different usable display height during a cold boot.
-     */
     private fun positionDockConsistently() {
         val content = findViewById<View>(android.R.id.content)
         content.post {
@@ -566,12 +637,21 @@ class MainActivity : Activity() {
     }
 
     /**
-     * (Re)builds the dock: favourite apps, a subtle divider, then Xbox,
-     * Control Center, All Apps, and Settings.
+     * (Re)builds the dock only when favourites, installed apps, or accent theme changed.
      */
-    private fun loadDock() {
+    private fun loadDock(force: Boolean) {
+        val favourites = loadFavouritePackages(this)
+        val overrides = getSharedPreferences(CleanTVTheme.PREFS_NAME, MODE_PRIVATE)
+            .getString("app_category_overrides", "").orEmpty()
+        val stateKey = "${favourites.joinToString(",")}|${CleanTVTheme.accentKey(this)}|${AppDiscoveryManager.currentVersion()}|$overrides"
+        if (!force && stateKey == lastDockStateKey && dock.childCount > 0) {
+            (currentFocus?.tag as? AppEntry)?.let { updateHero(it) }
+            return
+        }
+        lastDockStateKey = stateKey
+
         val allApps = loadLaunchableApps(packageManager, packageName)
-        val apps = loadFavouritePackages(this).mapNotNull { pkg ->
+        val apps = favourites.mapNotNull { pkg ->
             allApps.find { it.packageName == pkg }
         }
         val tileDp = 82
@@ -661,7 +741,7 @@ class MainActivity : Activity() {
         setColor(CleanTVTheme.accentColor(this@MainActivity))
     }
 
-    /** One focusable dock tile for an app (or a CleanTV quick tile). */
+    /** One focusable dock tile with short-press launch and long-press / Menu quick actions. */
     private fun makeDockTile(app: AppEntry, tileWidthDp: Int): View {
         val tile = LayoutInflater.from(this).inflate(R.layout.item_app, dock, false)
         tile.background = CleanTVTheme.cardDrawable(this, focused = false, radiusDp = 14)
@@ -689,19 +769,75 @@ class MainActivity : Activity() {
         params.marginEnd = dp(4)
         tile.layoutParams = params
 
+        val canQuickMenu = isRealUserApp(app)
+        var longPressHandled = false
+        val longPressRunnable = Runnable {
+            longPressHandled = true
+            AppActionsDialog.show(
+                this@MainActivity,
+                app,
+                onLaunch = { launchApp(app) },
+                onChanged = { loadDock(force = true) }
+            )
+        }
+
         tile.setOnClickListener { launchApp(app) }
-        tile.setOnKeyListener { _, keyCode, event ->
-            if ((keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
-                        keyCode == KeyEvent.KEYCODE_ENTER) &&
-                event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
-            ) {
-                launchApp(app)
+        if (canQuickMenu) {
+            tile.setOnLongClickListener {
+                clockHandler.removeCallbacks(longPressRunnable)
+                longPressHandled = true
+                AppActionsDialog.show(
+                    this@MainActivity,
+                    app,
+                    onLaunch = { launchApp(app) },
+                    onChanged = { loadDock(force = true) }
+                )
                 true
-            } else {
-                false
             }
         }
+        tile.setOnKeyListener { view, keyCode, event ->
+            if (keyCode == KeyEvent.KEYCODE_MENU && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                if (canQuickMenu) {
+                    AppActionsDialog.show(
+                        this@MainActivity,
+                        app,
+                        onLaunch = { launchApp(app) },
+                        onChanged = { loadDock(force = true) }
+                    )
+                    return@setOnKeyListener true
+                }
+            }
+            if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) {
+                when (event.action) {
+                    KeyEvent.ACTION_DOWN -> {
+                        if (event.repeatCount == 0) {
+                            longPressHandled = false
+                            view.isPressed = true
+                            if (canQuickMenu) {
+                                clockHandler.postDelayed(longPressRunnable, 550L)
+                            } else {
+                                launchApp(app)
+                            }
+                        }
+                        return@setOnKeyListener true
+                    }
+                    KeyEvent.ACTION_UP -> {
+                        clockHandler.removeCallbacks(longPressRunnable)
+                        view.isPressed = false
+                        if (canQuickMenu && !longPressHandled && !event.isCanceled) {
+                            launchApp(app)
+                        }
+                        return@setOnKeyListener true
+                    }
+                }
+            }
+            false
+        }
         tile.onFocusChangeListener = View.OnFocusChangeListener { v, hasFocus ->
+            if (!hasFocus) {
+                clockHandler.removeCallbacks(longPressRunnable)
+                v.isPressed = false
+            }
             val s = if (hasFocus) 1.12f else 1.0f
             v.animate().scaleX(s).scaleY(s).setDuration(170).start()
             v.elevation = if (hasFocus) dp(6).toFloat() else 0f
@@ -729,71 +865,90 @@ class MainActivity : Activity() {
         heroKicker.text = "NOW SELECTED  ·  $kind"
     }
 
-    override fun onRequestPermissionsResult(
-        requestCode: Int,
-        permissions: Array<out String>,
-        grantResults: IntArray
-    ) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        loadWallpaper()
-    }
-
-    private fun maybeRequestStoragePermission() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
-            checkPermission(
-                Manifest.permission.READ_EXTERNAL_STORAGE,
-                android.os.Process.myPid(),
-                android.os.Process.myUid()
-            ) != PackageManager.PERMISSION_GRANTED
-        ) {
-            requestPermissions(arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE), 1)
-        }
+    private fun hasStoragePermission(): Boolean {
+        val perm = if (Build.VERSION.SDK_INT >= 33) "android.permission.READ_MEDIA_IMAGES"
+        else Manifest.permission.READ_EXTERNAL_STORAGE
+        return Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
+            checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED
     }
 
     /**
-     * Custom wallpaper: prefer image imported into app-private storage,
-     * falling back to legacy URI and Downloads/Pictures files.
+     * Load custom wallpaper asynchronously only when the saved wallpaper source changes,
+     * applying brightness, dark overlay, and scale mode immediately without flash reads.
      */
-    private fun loadWallpaper() {
+    private fun loadWallpaperIfNeeded() {
         val prefs = getSharedPreferences(CleanTVTheme.PREFS_NAME, MODE_PRIVATE)
         val savedFile = prefs.getString("wallpaper_file_path", null)
+        val savedUri = prefs.getString("wallpaper_uri", null)
+        val fileMtime = savedFile?.let { path ->
+            val f = File(path)
+            if (f.exists()) f.lastModified() else -1L
+        } ?: -1L
+        val storagePerm = hasStoragePermission()
+        val sourceKey = "${savedFile.orEmpty()}|$fileMtime|${savedUri.orEmpty()}|$storagePerm"
+
+        applyWallpaperAppearance()
+        applyWallpaperScaleMode()
+
+        if (sourceKey == lastWallpaperSourceKey) {
+            return
+        }
+        lastWallpaperSourceKey = sourceKey
+        val gen = wallpaperLoadGeneration.incrementAndGet()
+
+        Thread {
+            val bitmap = decodeConfiguredWallpaper(savedFile, savedUri, storagePerm)
+            runOnUiThread {
+                if (isFinishing || isDestroyed || wallpaperLoadGeneration.get() != gen) return@runOnUiThread
+                if (bitmap != null) {
+                    applyWallpaperScaleMode()
+                    wallpaperView.setImageBitmap(bitmap)
+                    applyWallpaperAppearance()
+                    wallpaperView.visibility = View.VISIBLE
+                    wallpaperDim.visibility = View.VISIBLE
+                } else {
+                    wallpaperView.setImageDrawable(null)
+                    wallpaperView.visibility = View.GONE
+                    wallpaperDim.visibility = View.GONE
+                }
+            }
+        }.start()
+    }
+
+    private fun decodeConfiguredWallpaper(
+        savedFile: String?,
+        savedUri: String?,
+        storagePerm: Boolean
+    ): Bitmap? {
         if (!savedFile.isNullOrBlank()) {
             try {
                 val file = File(savedFile)
-                val bmp = if (file.exists()) decodeWallpaperFile(file) else null
-                if (bmp != null) {
-                    applyWallpaperBitmap(bmp)
-                    wallpaperView.visibility = View.VISIBLE
-                    wallpaperDim.visibility = View.VISIBLE
-                    return
+                if (file.exists()) {
+                    decodeWallpaperFile(file)?.let { return it }
                 }
             } catch (_: Exception) {
-                // Fall through to older saved URI and legacy wallpaper locations.
+                // Fall through to legacy locations.
             }
         }
 
-        val savedUri = prefs.getString("wallpaper_uri", null)
         if (!savedUri.isNullOrBlank()) {
             try {
-                val uri = android.net.Uri.parse(savedUri)
-                val bmp = decodeWallpaper(uri)
-                if (bmp != null) {
-                    applyWallpaperBitmap(bmp)
-                    wallpaperView.visibility = View.VISIBLE
-                    wallpaperDim.visibility = View.VISIBLE
-                    return
-                }
+                decodeWallpaper(android.net.Uri.parse(savedUri))?.let { return it }
             } catch (_: Exception) {
-                // If the image was deleted or access revoked, fall back safely.
+                // Fall through to Downloads/Pictures lookup.
             }
         }
 
-        if (checkPermission(
-                Manifest.permission.READ_EXTERNAL_STORAGE,
-                android.os.Process.myPid(),
-                android.os.Process.myUid()
-            ) == PackageManager.PERMISSION_GRANTED
-        ) {
+        if (storagePerm) {
+            // Android 11 Scoped Storage: prefer MediaStore lookup for cleantv-wallpaper.*
+            findMediaStoreWallpaper()?.let { uri ->
+                try {
+                    decodeWallpaper(uri)?.let { return it }
+                } catch (_: Exception) {
+                    // Fall back to direct file paths below.
+                }
+            }
+
             val dirs = listOf(
                 Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
                 Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
@@ -802,23 +957,38 @@ class MainActivity : Activity() {
                 for (name in listOf("cleantv-wallpaper.jpg", "cleantv-wallpaper.png")) {
                     val f = File(dir, name)
                     if (f.exists()) {
-                        val bmp = decodeWallpaperFile(f)
-                        if (bmp != null) {
-                            applyWallpaperBitmap(bmp)
-                            wallpaperView.visibility = View.VISIBLE
-                            wallpaperDim.visibility = View.VISIBLE
-                            return
-                        }
+                        decodeWallpaperFile(f)?.let { return it }
                     }
                 }
             }
         }
-        wallpaperView.visibility = View.GONE
-        wallpaperDim.visibility = View.GONE
+        return null
     }
 
-    /** Apply the saved wallpaper display mode consistently to every source. */
-    private fun applyWallpaperBitmap(bitmap: Bitmap) {
+    private fun findMediaStoreWallpaper(): android.net.Uri? {
+        return try {
+            val collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+            val projection = arrayOf(MediaStore.Images.Media._ID)
+            val selection = "${MediaStore.Images.Media.DISPLAY_NAME} IN (?, ?)"
+            val args = arrayOf("cleantv-wallpaper.jpg", "cleantv-wallpaper.png")
+            contentResolver.query(
+                collection,
+                projection,
+                selection,
+                args,
+                "${MediaStore.Images.Media.DATE_ADDED} DESC"
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val id = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID))
+                    ContentUris.withAppendedId(collection, id)
+                } else null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun applyWallpaperScaleMode() {
         val mode = getSharedPreferences(CleanTVTheme.PREFS_NAME, MODE_PRIVATE)
             .getString("wallpaper_scale_mode", "fill")
         wallpaperView.scaleType = when (mode) {
@@ -827,11 +997,8 @@ class MainActivity : Activity() {
             "center" -> ImageView.ScaleType.CENTER
             else -> ImageView.ScaleType.CENTER_CROP
         }
-        wallpaperView.setImageBitmap(bitmap)
-        applyWallpaperAppearance()
     }
 
-    /** Apply brightness to the image and darkness to the separate readability overlay. */
     private fun applyWallpaperAppearance() {
         val prefs = getSharedPreferences(CleanTVTheme.PREFS_NAME, MODE_PRIVATE)
         val brightness = prefs.getFloat("wallpaper_brightness", 1.0f).coerceIn(0.65f, 1.30f)
@@ -884,6 +1051,14 @@ class MainActivity : Activity() {
         clockHandler.removeCallbacks(weatherTick)
         clockHandler.removeCallbacks(networkTick)
         clockHandler.removeCallbacks(mediaTick)
+        connectivityCallback?.let { cb ->
+            try {
+                (getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager)
+                    ?.unregisterNetworkCallback(cb)
+            } catch (_: Exception) {
+                // Ignore if already unregistered.
+            }
+        }
     }
 
     @Deprecated("Home screen ignores Back")
@@ -920,17 +1095,22 @@ private val DEFAULT_FAVOURITES = listOf(
     "com.amazon.amazonvideo.livingroom"   // Prime Video
 )
 
-fun loadFavouritePackages(context: Context): List<String> {
-    val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        .getString(PREF_FAVOURITES, null)
+fun loadFavouritePackages(context: Context): List<String> =
+    loadFavouritePackages(context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE))
+
+fun loadFavouritePackages(prefs: android.content.SharedPreferences): List<String> {
+    val raw = prefs.getString(PREF_FAVOURITES, null)
         ?: return DEFAULT_FAVOURITES
     val list = raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }
     return list.ifEmpty { DEFAULT_FAVOURITES }
 }
 
 fun saveFavouritePackages(context: Context, packages: List<String>) {
-    context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        .edit()
+    saveFavouritePackages(context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE), packages)
+}
+
+fun saveFavouritePackages(prefs: android.content.SharedPreferences, packages: List<String>) {
+    prefs.edit()
         .putString(PREF_FAVOURITES, packages.joinToString(","))
         .apply()
 }
@@ -939,8 +1119,10 @@ fun saveFavouritePackages(context: Context, packages: List<String>) {
 private const val PREF_HIDDEN_APPS = "hidden_apps"
 
 fun loadHiddenPackages(context: Context): Set<String> =
-    context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        .getString(PREF_HIDDEN_APPS, "")
+    loadHiddenPackages(context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE))
+
+fun loadHiddenPackages(prefs: android.content.SharedPreferences): Set<String> =
+    prefs.getString(PREF_HIDDEN_APPS, "")
         .orEmpty()
         .split(",")
         .map { it.trim() }
@@ -948,8 +1130,11 @@ fun loadHiddenPackages(context: Context): Set<String> =
         .toSet()
 
 fun saveHiddenPackages(context: Context, packages: Set<String>) {
-    context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        .edit()
+    saveHiddenPackages(context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE), packages)
+}
+
+fun saveHiddenPackages(prefs: android.content.SharedPreferences, packages: Set<String>) {
+    prefs.edit()
         .putString(PREF_HIDDEN_APPS, packages.sorted().joinToString(","))
         .apply()
 }
@@ -958,19 +1143,24 @@ fun saveHiddenPackages(context: Context, packages: Set<String>) {
 private const val PREF_RECENT_APPS = "recent_apps"
 
 fun loadRecentPackages(context: Context): List<String> =
-    context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        .getString(PREF_RECENT_APPS, "")
+    loadRecentPackages(context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE))
+
+fun loadRecentPackages(prefs: android.content.SharedPreferences): List<String> =
+    prefs.getString(PREF_RECENT_APPS, "")
         .orEmpty()
         .split(",")
         .map { it.trim() }
         .filter { it.isNotEmpty() }
 
 fun recordAppLaunch(context: Context, packageName: String) {
+    recordAppLaunch(context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE), packageName)
+}
+
+fun recordAppLaunch(prefs: android.content.SharedPreferences, packageName: String) {
     if (packageName.startsWith("ca.cleantvlauncher")) return
-    val updated = (listOf(packageName) + loadRecentPackages(context)
+    val updated = (listOf(packageName) + loadRecentPackages(prefs)
         .filterNot { it == packageName }).take(12)
-    context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        .edit()
+    prefs.edit()
         .putString(PREF_RECENT_APPS, updated.joinToString(","))
         .apply()
 }

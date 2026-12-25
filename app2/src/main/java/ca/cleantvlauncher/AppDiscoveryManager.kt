@@ -10,6 +10,7 @@ import android.graphics.drawable.Drawable
 import android.os.Build
 import java.text.Collator
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Centralized installed-app discovery for the home screen and app-management
@@ -25,6 +26,9 @@ object AppDiscoveryManager {
     private var receiverRegistered = false
 
     private val cacheLock = Any()
+    private val versionCounter = AtomicLong(1L)
+
+    fun currentVersion(): Long = versionCounter.get()
 
     /**
      * Register once against the application context, not an Activity, so the
@@ -65,6 +69,7 @@ object AppDiscoveryManager {
     fun invalidate() {
         synchronized(cacheLock) {
             cachedApps = null
+            versionCounter.incrementAndGet()
         }
     }
 
@@ -83,14 +88,15 @@ object AppDiscoveryManager {
         // Prefer Leanback activities when a package exposes both TV and
         // standard launcher entries. One package should appear only once.
         val byPackage = LinkedHashMap<String, AppEntry>()
-        val intents = listOf(
-            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER),
-            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val categories = listOf(
+            Intent.CATEGORY_LEANBACK_LAUNCHER,
+            Intent.CATEGORY_LAUNCHER
         )
 
-        for (intent in intents) {
+        for (category in categories) {
+            val queryIntent = Intent(Intent.ACTION_MAIN).addCategory(category)
             val found: List<ResolveInfo> = try {
-                pm.queryIntentActivities(intent, 0)
+                pm.queryIntentActivities(queryIntent, 0)
             } catch (_: Exception) {
                 emptyList()
             }
@@ -121,13 +127,7 @@ object AppDiscoveryManager {
                     } catch (_: Exception) {
                         null
                     }
-                    val launch = pm.getLaunchIntentForPackage(packageName)
-                        ?.apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK }
-                        ?: Intent(Intent.ACTION_MAIN).apply {
-                            setClassName(packageName, info.name)
-                            addCategory(Intent.CATEGORY_LAUNCHER)
-                            flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                        }
+                    val launch = resolveTvLaunchIntent(pm, packageName, info.name, category)
 
                     byPackage[packageName] = AppEntry(
                         label, packageName, icon, banner, launch, hasCustomIcon
@@ -146,9 +146,38 @@ object AppDiscoveryManager {
             collator.compare(first.label, second.label)
         }
     }
+
+    private fun resolveTvLaunchIntent(
+        pm: PackageManager,
+        packageName: String,
+        activityClassName: String,
+        discoveredCategory: String
+    ): Intent {
+        val leanbackIntent = try {
+            pm.getLeanbackLaunchIntentForPackage(packageName)
+        } catch (_: Exception) {
+            null
+        }
+        if (leanbackIntent != null) {
+            return leanbackIntent.apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+        }
+        val standardIntent = try {
+            pm.getLaunchIntentForPackage(packageName)
+        } catch (_: Exception) {
+            null
+        }
+        if (standardIntent != null) {
+            return standardIntent.apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+        }
+        return Intent(Intent.ACTION_MAIN).apply {
+            setClassName(packageName, activityClassName)
+            addCategory(discoveredCategory)
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+        }
+    }
 }
 
-/** Categories shared by the drawer and future app-management controls. */
+/** Categories shared by the drawer and app-management controls. */
 enum class AppCategory(val preferenceValue: String) {
     MEDIA("media"),
     GAMES("games"),
@@ -168,23 +197,29 @@ enum class AppCategory(val preferenceValue: String) {
 object AppCategoryClassifier {
     private const val PREF_OVERRIDES = "app_category_overrides"
 
-    fun categoryFor(context: Context, app: AppEntry): AppCategory {
-        loadOverrides(context)[app.packageName]?.let { return it }
+    fun categoryFor(context: Context, app: AppEntry): AppCategory =
+        categoryFor(context.getSharedPreferences(CleanTVTheme.PREFS_NAME, Context.MODE_PRIVATE), app.packageName, app.label)
 
-        val packageName = app.packageName.lowercase(Locale.ROOT)
-        val label = app.label.lowercase(Locale.ROOT)
-        val compact = (label + " " + packageName).replace(Regex("[^a-z0-9]"), "")
+    fun categoryFor(context: Context, packageName: String, label: String): AppCategory =
+        categoryFor(context.getSharedPreferences(CleanTVTheme.PREFS_NAME, Context.MODE_PRIVATE), packageName, label)
 
-        if (packageName in setOf(
+    fun categoryFor(prefs: android.content.SharedPreferences, packageName: String, label: String): AppCategory {
+        loadOverrides(prefs)[packageName]?.let { return it }
+
+        val pkgLower = packageName.lowercase(Locale.ROOT)
+        val labelLower = label.lowercase(Locale.ROOT)
+        val compact = (labelLower + " " + pkgLower).replace(Regex("[^a-z0-9]"), "")
+
+        if (pkgLower in setOf(
                 "com.google.android.play.games",
                 "com.valvesoftware.android.steam.community"
             ) || listOf("game", "arcade", "minecraft", "xbox", "steam")
                 .any { it in compact }
         ) return AppCategory.GAMES
 
-        if (packageName.contains("sendfilestotv") ||
-            packageName.contains("filemanager") ||
-            packageName.contains("file.manager") ||
+        if (pkgLower.contains("sendfilestotv") ||
+            pkgLower.contains("filemanager") ||
+            pkgLower.contains("file.manager") ||
             listOf("sendfilestotv", "filemanager", "filebrowser", "settings",
                 "browser", "utility", "cleaner", "calculator")
                 .any { it in compact }
@@ -195,33 +230,41 @@ object AppCategoryClassifier {
             "tivimate", "plex", "kodi", "spotify", "crunchyroll",
             "fandango", "globaltv", "cbc", "ctv", "bellmedia"
         )
-        if (mediaPackages.any { it in packageName } ||
+        if (mediaPackages.any { it in pkgLower } ||
             listOf("video", "movie", "music", "stream", "netflix", "disney",
                 "plex", "kodi", "youtube", "spotify", "tivimate", "crunchyroll",
                 "prime video", "global tv", "cbc gem", "ctv")
-                .any { label.contains(it) }
+                .any { labelLower.contains(it) }
         ) return AppCategory.MEDIA
 
         return AppCategory.TOOLS
     }
 
+    fun hasManualOverride(context: Context, packageName: String): Boolean =
+        hasManualOverride(context.getSharedPreferences(CleanTVTheme.PREFS_NAME, Context.MODE_PRIVATE), packageName)
+
+    fun hasManualOverride(prefs: android.content.SharedPreferences, packageName: String): Boolean =
+        loadOverrides(prefs).containsKey(packageName)
+
     fun saveOverride(context: Context, packageName: String, category: AppCategory?) {
-        val overrides = loadOverrides(context).toMutableMap()
+        saveOverride(context.getSharedPreferences(CleanTVTheme.PREFS_NAME, Context.MODE_PRIVATE), packageName, category)
+    }
+
+    fun saveOverride(prefs: android.content.SharedPreferences, packageName: String, category: AppCategory?) {
+        val overrides = loadOverrides(prefs).toMutableMap()
         if (category == null) overrides.remove(packageName)
         else overrides[packageName] = category
 
         val encoded = overrides.entries.joinToString(",") {
             "${it.key}=${it.value.preferenceValue}"
         }
-        context.getSharedPreferences("clean_tv_prefs", Context.MODE_PRIVATE)
-            .edit()
+        prefs.edit()
             .putString(PREF_OVERRIDES, encoded)
             .apply()
     }
 
-    private fun loadOverrides(context: Context): Map<String, AppCategory> {
-        val raw = context.getSharedPreferences("clean_tv_prefs", Context.MODE_PRIVATE)
-            .getString(PREF_OVERRIDES, "")
+    private fun loadOverrides(prefs: android.content.SharedPreferences): Map<String, AppCategory> {
+        val raw = prefs.getString(PREF_OVERRIDES, "")
             .orEmpty()
         if (raw.isBlank()) return emptyMap()
 

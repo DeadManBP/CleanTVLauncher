@@ -4,8 +4,9 @@
 
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <uses-feature android:name="android.hardware.wifi" android:required="false" />
 
-    <!-- For the optional custom wallpaper file in Downloads / Pictures. -->
+    <!-- For optional custom wallpapers stored on the TV (Android 11 uses READ_EXTERNAL_STORAGE). -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -29,6 +30,7 @@
 
     <application
         android:allowBackup="false"
+        android:supportsRtl="true"
         android:icon="@drawable/ic_launcher_foreground"
         android:label="@string/app_name"
         android:banner="@drawable/ic_launcher_foreground"
@@ -53,6 +55,7 @@
         <activity
             android:name=".WeatherDetailsActivity"
             android:exported="false"
+            android:launchMode="singleTop"
             android:screenOrientation="landscape"
             android:theme="@android:style/Theme.Translucent.NoTitleBar.Fullscreen" />
         <activity
@@ -71,44 +74,46 @@
         <activity
             android:name=".SystemInformationActivity"
             android:exported="false"
+            android:launchMode="singleTop"
             android:screenOrientation="landscape" />
         <activity
             android:name=".ControlCenterActivity"
             android:exported="false"
+            android:launchMode="singleTop"
             android:screenOrientation="landscape"
             android:theme="@android:style/Theme.Translucent.NoTitleBar.Fullscreen" />
         <activity
             android:name=".CleanTVSettingsActivity"
             android:exported="false"
+            android:launchMode="singleTop"
             android:screenOrientation="landscape"
             android:theme="@android:style/Theme.Translucent.NoTitleBar.Fullscreen" />
         <activity
             android:name=".UpdateActivity"
             android:exported="false"
+            android:launchMode="singleTop"
             android:screenOrientation="landscape"
             android:theme="@android:style/Theme.Translucent.NoTitleBar.Fullscreen" />
         <activity
             android:name=".WallpaperBrowserActivity"
             android:exported="false"
+            android:launchMode="singleTop"
             android:screenOrientation="landscape" />
-        <!-- App drawer: full-screen grid of every app, opened from the
-             grid tile at the end of the home dock. -->
         <activity
             android:name=".AppDrawerActivity"
             android:exported="false"
+            android:launchMode="singleTop"
             android:screenOrientation="landscape"
             android:theme="@android:style/Theme.Translucent.NoTitleBar.Fullscreen" />
         <activity
             android:name=".HiddenAppsActivity"
             android:exported="false"
+            android:launchMode="singleTop"
             android:screenOrientation="landscape" />
-        <!-- Favourites editor (v2.8): star apps into the dock and reorder
-             them. Missing this entry was why the drawer's Edit favourites
-             tile did nothing — starting an undeclared activity throws, and
-             the drawer swallows the exception. -->
         <activity
             android:name=".FavoritesActivity"
             android:exported="false"
+            android:launchMode="singleTop"
             android:screenOrientation="landscape" />
     </application>
 </manifest>

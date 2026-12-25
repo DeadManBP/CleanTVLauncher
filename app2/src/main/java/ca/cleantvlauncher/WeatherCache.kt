@@ -23,7 +23,11 @@ object WeatherCache {
     private const val KEY_SAVED_AT = "saved_at"
 
     fun save(context: Context, weather: CachedWeather) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        save(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE), weather)
+    }
+
+    fun save(prefs: android.content.SharedPreferences, weather: CachedWeather) {
+        prefs.edit()
             .putString(KEY_ICON, weather.icon)
             .putString(KEY_TEMPERATURE, weather.temperature)
             .putString(KEY_CONDITION, weather.condition)
@@ -32,8 +36,10 @@ object WeatherCache {
             .apply()
     }
 
-    fun load(context: Context): CachedWeather? {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    fun load(context: Context): CachedWeather? =
+        load(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE))
+
+    fun load(prefs: android.content.SharedPreferences): CachedWeather? {
         val savedAt = prefs.getLong(KEY_SAVED_AT, 0L)
         val temperature = prefs.getString(KEY_TEMPERATURE, null) ?: return null
         if (savedAt <= 0L || temperature.isBlank()) return null
