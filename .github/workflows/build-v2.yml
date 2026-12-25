@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-v2:
@@ -59,10 +59,15 @@ jobs:
           echo "CLEANTV_KEYSTORE_FILE=$RUNNER_TEMP/cleantv-release.jks" >> "$GITHUB_ENV"
 
       - name: Run unit tests and Android lint
+        env:
+          CLEANTV_VERSION_CODE: ${{ github.run_number }}
+          CLEANTV_VERSION_NAME: 2.1.${{ github.run_number }}
         run: gradle :app2:testDebugUnitTest :app2:lintDebug :app2:lintRelease --no-daemon
 
       - name: Build signed development and release APKs
         env:
+          CLEANTV_VERSION_CODE: ${{ github.run_number }}
+          CLEANTV_VERSION_NAME: 2.1.${{ github.run_number }}
           CLEANTV_KEYSTORE_PASSWORD: ${{ secrets.CLEANTV_KEYSTORE_PASSWORD }}
           CLEANTV_KEY_ALIAS: ${{ secrets.CLEANTV_KEY_ALIAS }}
           CLEANTV_KEY_PASSWORD: ${{ secrets.CLEANTV_KEY_PASSWORD }}
@@ -82,6 +87,12 @@ jobs:
           done
           echo "Both APKs match the permanent CleanTV signing certificate."
 
+      - name: Stage named APKs for release
+        run: |
+          mkdir -p dist
+          cp app2/build/outputs/apk/debug/app2-debug.apk dist/CleanTV-2.0-dev-signed.apk
+          cp app2/build/outputs/apk/release/app2-release.apk dist/CleanTV-2.0-release-signed.apk
+
       - name: Upload signed development APK
         uses: actions/upload-artifact@v4
         with:
@@ -97,3 +108,17 @@ jobs:
           path: app2/build/outputs/apk/release/app2-release.apk
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish CleanTV 2.0 GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v2.1.${{ github.run_number }}
+          name: Clean TV 2.0 Build ${{ github.run_number }}
+          body: |
+            Automated CleanTV 2.0 signed build (versionCode ${{ github.run_number }}, versionName 2.1.${{ github.run_number }}, commit ${{ github.sha }}).
+
+            - `CleanTV-2.0-dev-signed.apk` — Development channel (`ca.cleantvlauncher2.dev`)
+            - `CleanTV-2.0-release-signed.apk` — Release channel (`ca.cleantvlauncher2`)
+          files: |
+            dist/CleanTV-2.0-dev-signed.apk
+            dist/CleanTV-2.0-release-signed.apk
