@@ -20,6 +20,17 @@ object MemoryTrimPolicy {
     }
 }
 
+object KeepAwakePolicy {
+    const val PREF_KEY = "keep_screen_awake"
+
+    fun isEnabled(prefs: android.content.SharedPreferences): Boolean =
+        prefs.getBoolean(PREF_KEY, false)
+
+    fun setEnabled(prefs: android.content.SharedPreferences, enabled: Boolean) {
+        prefs.edit().putBoolean(PREF_KEY, enabled).apply()
+    }
+}
+
 enum class ConnectivityLevel {
     ONLINE,
     NO_INTERNET,
