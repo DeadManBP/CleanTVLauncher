@@ -43,7 +43,9 @@ sealed class InstallTriggerResult {
 object AppUpdateManager {
 
     private const val RELEASES_API =
-        "https://api.github.com/repos/DeadManBP/CleanTVLauncher/releases?per_page=50"
+        "https://api.github.com/repos/DeadManBP/CleanTVLauncher/releases?per_page=100"
+    private const val LATEST_RELEASE_API =
+        "https://api.github.com/repos/DeadManBP/CleanTVLauncher/releases/latest"
     private const val DEV_ASSET_NAME = "CleanTV-2.0-dev-signed.apk"
     private const val RELEASE_ASSET_NAME = "CleanTV-2.0-release-signed.apk"
 
@@ -61,8 +63,13 @@ object AppUpdateManager {
         val installedCode = CleanTVTheme.installedVersionCode(context)
         val isDevFlavor = context.packageName.endsWith(".dev")
         return try {
-            val json = fetchString(RELEASES_API)
-            findLatestUpdateFromJson(json, installedCode, isDevFlavor)
+            val releasesJson = fetchString(RELEASES_API)
+            val latestJson = try {
+                fetchString(LATEST_RELEASE_API)
+            } catch (_: Exception) {
+                null
+            }
+            findLatestUpdateFromJson(releasesJson, installedCode, isDevFlavor, latestJson)
         } catch (e: Exception) {
             UpdateCheckResult.Error(e.message ?: "Unable to reach GitHub Releases")
         }
@@ -71,22 +78,29 @@ object AppUpdateManager {
     internal fun findLatestUpdateFromJson(
         releasesJson: String,
         installedCode: Long,
-        isDevFlavor: Boolean
+        isDevFlavor: Boolean,
+        latestReleaseJson: String? = null
     ): UpdateCheckResult {
         val releases = JSONArray(releasesJson)
         var newestMatching: ReleaseInfo? = null
-        for (i in 0 until releases.length()) {
-            val obj = releases.optJSONObject(i) ?: continue
-            if (obj.optBoolean("draft", false) || obj.optBoolean("prerelease", false)) continue
-            val parsed = parseCleanTv2Release(obj, isDevFlavor) ?: continue
-            if (newestMatching == null || parsed.versionCode > newestMatching.versionCode) {
+        fun consider(obj: JSONObject?) {
+            if (obj == null) return
+            if (obj.optBoolean("draft", false) || obj.optBoolean("prerelease", false)) return
+            val parsed = parseCleanTv2Release(obj, isDevFlavor) ?: return
+            if (newestMatching == null || parsed.versionCode > newestMatching!!.versionCode) {
                 newestMatching = parsed
             }
         }
+        for (i in 0 until releases.length()) {
+            consider(releases.optJSONObject(i))
+        }
+        if (!latestReleaseJson.isNullOrBlank()) {
+            consider(runCatching { JSONObject(latestReleaseJson) }.getOrNull())
+        }
         return when {
             newestMatching == null -> UpdateCheckResult.UpToDate(null, installedCode)
-            newestMatching.versionCode > installedCode ->
-                UpdateCheckResult.UpdateAvailable(newestMatching, installedCode)
+            newestMatching!!.versionCode > installedCode ->
+                UpdateCheckResult.UpdateAvailable(newestMatching!!, installedCode)
             else -> UpdateCheckResult.UpToDate(newestMatching, installedCode)
         }
     }

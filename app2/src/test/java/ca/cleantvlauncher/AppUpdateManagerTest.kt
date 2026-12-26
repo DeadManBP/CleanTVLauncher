@@ -132,4 +132,50 @@ class AppUpdateManagerTest {
         assertEquals(150L, parsed!!.versionCode)
         assertEquals("app2-debug.apk", parsed.assetName)
     }
+
+    @Test
+    fun `uses latest release fallback when paginated list only has v1 entries`() {
+        val v1OnlyList = """
+            [
+              {
+                "tag_name": "v69",
+                "name": "Clean TV Build 69",
+                "draft": false,
+                "prerelease": false,
+                "assets": [
+                  {
+                    "name": "app-release.apk",
+                    "size": 640500,
+                    "browser_download_url": "https://github.com/DeadManBP/CleanTVLauncher/releases/download/v69/app-release.apk"
+                  }
+                ]
+              }
+            ]
+        """.trimIndent()
+        val latestV2 = """
+            {
+              "tag_name": "v2.1.148",
+              "name": "Clean TV 2.0 Build 148",
+              "draft": false,
+              "prerelease": false,
+              "body": "Automated CleanTV 2.0 signed build (versionCode 148).",
+              "assets": [
+                {
+                  "name": "CleanTV-2.0-release-signed.apk",
+                  "size": 740000,
+                  "browser_download_url": "https://github.com/DeadManBP/CleanTVLauncher/releases/download/v2.1.148/CleanTV-2.0-release-signed.apk"
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val result = AppUpdateManager.findLatestUpdateFromJson(
+            releasesJson = v1OnlyList,
+            installedCode = 146L,
+            isDevFlavor = false,
+            latestReleaseJson = latestV2
+        )
+        assertTrue(result is UpdateCheckResult.UpdateAvailable)
+        assertEquals(148L, (result as UpdateCheckResult.UpdateAvailable).release.versionCode)
+    }
 }
