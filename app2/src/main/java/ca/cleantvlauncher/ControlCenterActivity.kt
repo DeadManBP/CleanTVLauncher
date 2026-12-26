@@ -172,6 +172,8 @@ class ControlCenterActivity : Activity() {
 
         val scroll = ScrollView(this).apply {
             isFillViewport = true
+            isFocusable = false
+            isFocusableInTouchMode = false
             isSmoothScrollingEnabled = true
             clipChildren = false
             clipToPadding = false
@@ -221,7 +223,7 @@ class ControlCenterActivity : Activity() {
                     .setDuration(120)
                     .start()
             }
-            setOnClickListener { action() }
+            CleanTVTheme.wireConfirmAction(this) { action() }
         }
 
     private fun adjustVolume(direction: Int) {
@@ -358,7 +360,7 @@ class ControlCenterActivity : Activity() {
                 .start()
             view.elevation = if (focused) dp(6).toFloat() else 0f
         }
-        card.setOnClickListener { action() }
+        CleanTVTheme.wireConfirmAction(card, action)
         return card
     }
 

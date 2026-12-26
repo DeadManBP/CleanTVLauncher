@@ -444,15 +444,7 @@ class CleanTVSettingsActivity : Activity() {
                 .setDuration(110)
                 .start()
         }
-        card.setOnClickListener { action() }
-        card.setOnKeyListener { _, keyCode, event ->
-            if ((keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) &&
-                event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
-            ) {
-                action()
-                true
-            } else false
-        }
+        CleanTVTheme.wireConfirmAction(card, action)
         root.addView(card)
     }
 

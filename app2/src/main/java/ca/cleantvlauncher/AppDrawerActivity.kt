@@ -109,15 +109,7 @@ class AppDrawerActivity : Activity() {
                 isFocusableInTouchMode = true
                 contentDescription = "Show ${filter.title.lowercase()} apps"
                 background = CleanTVTheme.chipDrawable(this@AppDrawerActivity, focused = false, selected = selected)
-                setOnClickListener { selectFilter(filter) }
-                setOnKeyListener { _, keyCode, event ->
-                    if ((keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) &&
-                        event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
-                    ) {
-                        selectFilter(filter)
-                        true
-                    } else false
-                }
+                CleanTVTheme.wireConfirmAction(this) { selectFilter(filter) }
                 onFocusChangeListener = View.OnFocusChangeListener { view, focused ->
                     view.animate().scaleX(if (focused) 1.06f else 1f)
                         .scaleY(if (focused) 1.06f else 1f).setDuration(110).start()
@@ -182,7 +174,7 @@ class AppDrawerActivity : Activity() {
             Filter.RECENT -> "RECENTLY USED"
             else -> activeFilter.title
         }
-        subtitle.text = "${filtered.size} apps  •  ${visibleApps.size} visible  •  Hold OK or press Menu for options"
+        subtitle.text = "${filtered.size} apps  •  ${visibleApps.size} visible  •  Press Menu/Info for options"
         if (entries.isEmpty()) {
             val empty = TextView(this).apply {
                 text = if (activeFilter == Filter.RECENT) "Apps you launch will appear here."
@@ -245,46 +237,31 @@ class AppDrawerActivity : Activity() {
                 params.bottomMargin = dp(6)
                 tile.layoutParams = params
 
-                var longPressHandled = false
-                val longPressRunnable = Runnable {
-                    longPressHandled = true
-                    openAppActions(app)
-                }
-
                 tile.setOnClickListener { launchApp(app) }
                 if (!isUtility) {
                     tile.setOnLongClickListener {
-                        mainHandler.removeCallbacks(longPressRunnable)
-                        longPressHandled = true
                         openAppActions(app)
                         true
                     }
                 }
                 tile.setOnKeyListener { view, keyCode, event ->
-                    if (keyCode == KeyEvent.KEYCODE_MENU && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && !isUtility) {
-                        openAppActions(app)
+                    if (!isUtility && CleanTVTheme.isQuickMenuKey(keyCode)) {
+                        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                            openAppActions(app)
+                        }
                         return@setOnKeyListener true
                     }
-                    if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) {
+                    if (CleanTVTheme.isConfirmKey(keyCode)) {
                         when (event.action) {
                             KeyEvent.ACTION_DOWN -> {
                                 if (event.repeatCount == 0) {
-                                    longPressHandled = false
                                     view.isPressed = true
-                                    if (!isUtility) {
-                                        mainHandler.postDelayed(longPressRunnable, 550L)
-                                    } else {
-                                        launchApp(app)
-                                    }
+                                    launchApp(app)
                                 }
                                 return@setOnKeyListener true
                             }
                             KeyEvent.ACTION_UP -> {
-                                mainHandler.removeCallbacks(longPressRunnable)
                                 view.isPressed = false
-                                if (!isUtility && !longPressHandled && !event.isCanceled) {
-                                    launchApp(app)
-                                }
                                 return@setOnKeyListener true
                             }
                         }
@@ -293,7 +270,6 @@ class AppDrawerActivity : Activity() {
                 }
                 tile.onFocusChangeListener = View.OnFocusChangeListener { view, focused ->
                     if (!focused) {
-                        mainHandler.removeCallbacks(longPressRunnable)
                         view.isPressed = false
                     }
                     val scale = if (focused) 1.06f else 1f
@@ -391,8 +367,52 @@ class AppDrawerActivity : Activity() {
         }
     }
 
+    private fun restoreFocus(): Boolean {
+        val restorePkg = lastFocusedPkg
+        var fallback: View? = null
+        for (i in 0 until container.childCount) {
+            val row = container.getChildAt(i) as? LinearLayout ?: continue
+            for (j in 0 until row.childCount) {
+                val child = row.getChildAt(j) ?: continue
+                if (!child.isFocusable) continue
+                val app = child.tag as? AppEntry
+                if (restorePkg != null && app?.packageName == restorePkg) {
+                    return child.requestFocus()
+                }
+                if (fallback == null) fallback = child
+            }
+        }
+        if (fallback != null) return fallback.requestFocus()
+        val selectedFilter = filterRow.getChildAt(Filter.values().indexOf(activeFilter))
+        return selectedFilter?.requestFocus() ?: false
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && currentFocus == null) {
+            restoreFocus()
+        }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && currentFocus == null) {
+            val code = event.keyCode
+            if (code == KeyEvent.KEYCODE_DPAD_UP ||
+                code == KeyEvent.KEYCODE_DPAD_DOWN ||
+                code == KeyEvent.KEYCODE_DPAD_LEFT ||
+                code == KeyEvent.KEYCODE_DPAD_RIGHT ||
+                code == KeyEvent.KEYCODE_TAB ||
+                CleanTVTheme.isConfirmKey(code) ||
+                CleanTVTheme.isQuickMenuKey(code)
+            ) {
+                if (restoreFocus()) return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_MENU && event?.repeatCount == 0) {
+        if (CleanTVTheme.isQuickMenuKey(keyCode) && event?.repeatCount == 0) {
             val focusedApp = currentFocus?.tag as? AppEntry
             if (focusedApp != null && focusedApp.packageName != "ca.cleantvlauncher.favourites") {
                 openAppActions(focusedApp)

@@ -247,17 +247,9 @@ class MainActivity : Activity() {
                     .start()
                 view.elevation = if (focused) dp(4).toFloat() else 0f
             }
-            control.setOnKeyListener { view, keyCode, event ->
-                if ((keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) &&
-                    event.action == KeyEvent.ACTION_UP
-                ) {
-                    view.performClick()
-                    true
-                } else false
-            }
         }
-        mediaPrevious.setOnClickListener { sendMediaCommand { it.skipToPrevious() } }
-        mediaPlayPause.setOnClickListener {
+        CleanTVTheme.wireConfirmAction(mediaPrevious) { sendMediaCommand { it.skipToPrevious() } }
+        CleanTVTheme.wireConfirmAction(mediaPlayPause) {
             val state = activeMediaController?.playbackState?.state
             sendMediaCommand { controls ->
                 if (state == PlaybackState.STATE_PLAYING || state == PlaybackState.STATE_BUFFERING) {
@@ -267,7 +259,7 @@ class MainActivity : Activity() {
                 }
             }
         }
-        mediaNext.setOnClickListener { sendMediaCommand { it.skipToNext() } }
+        CleanTVTheme.wireConfirmAction(mediaNext) { sendMediaCommand { it.skipToNext() } }
         mediaSessionManager = getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager
 
         WeatherCache.load(this)?.let { cached ->
@@ -287,20 +279,13 @@ class MainActivity : Activity() {
                     .start()
                 view.elevation = if (focused) dp(6).toFloat() else 0f
             }
-            setOnClickListener {
+            isFocusableInTouchMode = true
+            CleanTVTheme.wireConfirmAction(this) {
                 val now = SystemClock.uptimeMillis()
                 if (now - lastLaunchAt >= 450L) {
                     lastLaunchAt = now
                     startActivity(Intent(this@MainActivity, WeatherDetailsActivity::class.java))
                 }
-            }
-            setOnKeyListener { _, keyCode, event ->
-                if ((keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) &&
-                    event.action == KeyEvent.ACTION_UP
-                ) {
-                    performClick()
-                    true
-                } else false
             }
         }
 
@@ -368,11 +353,47 @@ class MainActivity : Activity() {
         return true
     }
 
+    private fun restoreDockFocus(): Boolean {
+        if (!::dock.isInitialized) return false
+        val restorePkg = lastFocusedDockPkg
+        val target = (0 until dock.childCount)
+            .mapNotNull { dock.getChildAt(it) }
+            .firstOrNull { view -> view.isFocusable && (view.tag as? AppEntry)?.packageName == restorePkg }
+            ?: (0 until dock.childCount).mapNotNull { dock.getChildAt(it) }.firstOrNull { it.isFocusable }
+            ?: weatherWidget.takeIf { it.isFocusable }
+            ?: return false
+        return target.requestFocus()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && currentFocus == null) {
+            restoreDockFocus()
+        }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && currentFocus == null) {
+            val code = event.keyCode
+            if (code == KeyEvent.KEYCODE_DPAD_UP ||
+                code == KeyEvent.KEYCODE_DPAD_DOWN ||
+                code == KeyEvent.KEYCODE_DPAD_LEFT ||
+                code == KeyEvent.KEYCODE_DPAD_RIGHT ||
+                code == KeyEvent.KEYCODE_TAB ||
+                CleanTVTheme.isConfirmKey(code) ||
+                CleanTVTheme.isQuickMenuKey(code)
+            ) {
+                if (restoreDockFocus()) return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_MENU && event?.repeatCount == 0) {
+        if (CleanTVTheme.isQuickMenuKey(keyCode) && event?.repeatCount == 0) {
             if (openQuickActionsForFocusedTile()) return true
         }
-        if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) {
+        if (CleanTVTheme.isConfirmKey(keyCode)) {
             val focused = currentFocus
             if (focused != null && focused.tag is AppEntry && event?.repeatCount == 0) {
                 launchApp(focused.tag as AppEntry)
@@ -770,22 +791,10 @@ class MainActivity : Activity() {
         tile.layoutParams = params
 
         val canQuickMenu = isRealUserApp(app)
-        var longPressHandled = false
-        val longPressRunnable = Runnable {
-            longPressHandled = true
-            AppActionsDialog.show(
-                this@MainActivity,
-                app,
-                onLaunch = { launchApp(app) },
-                onChanged = { loadDock(force = true) }
-            )
-        }
 
         tile.setOnClickListener { launchApp(app) }
         if (canQuickMenu) {
             tile.setOnLongClickListener {
-                clockHandler.removeCallbacks(longPressRunnable)
-                longPressHandled = true
                 AppActionsDialog.show(
                     this@MainActivity,
                     app,
@@ -796,37 +805,28 @@ class MainActivity : Activity() {
             }
         }
         tile.setOnKeyListener { view, keyCode, event ->
-            if (keyCode == KeyEvent.KEYCODE_MENU && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-                if (canQuickMenu) {
+            if (canQuickMenu && CleanTVTheme.isQuickMenuKey(keyCode)) {
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
                     AppActionsDialog.show(
                         this@MainActivity,
                         app,
                         onLaunch = { launchApp(app) },
                         onChanged = { loadDock(force = true) }
                     )
-                    return@setOnKeyListener true
                 }
+                return@setOnKeyListener true
             }
-            if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) {
+            if (CleanTVTheme.isConfirmKey(keyCode)) {
                 when (event.action) {
                     KeyEvent.ACTION_DOWN -> {
                         if (event.repeatCount == 0) {
-                            longPressHandled = false
                             view.isPressed = true
-                            if (canQuickMenu) {
-                                clockHandler.postDelayed(longPressRunnable, 550L)
-                            } else {
-                                launchApp(app)
-                            }
+                            launchApp(app)
                         }
                         return@setOnKeyListener true
                     }
                     KeyEvent.ACTION_UP -> {
-                        clockHandler.removeCallbacks(longPressRunnable)
                         view.isPressed = false
-                        if (canQuickMenu && !longPressHandled && !event.isCanceled) {
-                            launchApp(app)
-                        }
                         return@setOnKeyListener true
                     }
                 }
@@ -835,7 +835,6 @@ class MainActivity : Activity() {
         }
         tile.onFocusChangeListener = View.OnFocusChangeListener { v, hasFocus ->
             if (!hasFocus) {
-                clockHandler.removeCallbacks(longPressRunnable)
                 v.isPressed = false
             }
             val s = if (hasFocus) 1.12f else 1.0f

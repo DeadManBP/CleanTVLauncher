@@ -60,6 +60,9 @@ class HiddenAppsActivity : Activity() {
         }
         val scroll = ScrollView(this).apply {
             isFillViewport = false
+            isFocusable = false
+            isFocusableInTouchMode = false
+            descendantFocusability = android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS
             clipChildren = false
             clipToPadding = false
             scrollBarStyle = View.SCROLLBARS_INSIDE_OVERLAY
@@ -99,15 +102,7 @@ class HiddenAppsActivity : Activity() {
                 isClickable = true
                 background = CleanTVTheme.cardDrawable(this@HiddenAppsActivity, focused = false, radiusDp = 12)
                 contentDescription = "${app.label}, ${if (isHidden) "hidden" else "visible"}. Press to toggle."
-                setOnClickListener { toggle(app.packageName) }
-                setOnKeyListener { _, keyCode, event ->
-                    if ((keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) &&
-                        event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
-                    ) {
-                        toggle(app.packageName)
-                        true
-                    } else false
-                }
+                CleanTVTheme.wireConfirmAction(this) { toggle(app.packageName) }
                 onFocusChangeListener = View.OnFocusChangeListener { view, focused ->
                     view.background = CleanTVTheme.cardDrawable(this@HiddenAppsActivity, focused = focused, radiusDp = 12)
                     view.animate().scaleX(if (focused) 1.015f else 1f)

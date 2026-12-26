@@ -174,18 +174,7 @@ class FavoritesActivity : Activity() {
         }
 
     private fun wireButton(view: View, onPress: () -> Unit) {
-        view.setOnClickListener { onPress() }
-        view.setOnKeyListener { _, keyCode, event ->
-            if ((keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
-                        keyCode == KeyEvent.KEYCODE_ENTER) &&
-                event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
-            ) {
-                onPress()
-                true
-            } else {
-                false
-            }
-        }
+        CleanTVTheme.wireConfirmAction(view, onPress)
     }
 
     private fun toggleFav(pkg: String) {
