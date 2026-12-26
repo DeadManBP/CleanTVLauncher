@@ -208,6 +208,17 @@ class CleanTVSettingsActivity : Activity() {
         ) {
             launchSubActivity(Intent(this, AmbientClockActivity::class.java))
         }
+        val keepAwake = CleanTVTheme.isKeepScreenAwakeEnabled(this)
+        addRow(
+            "keep-awake",
+            "Keep screen awake on Home",
+            "Prevent Android TV idle sleep while CleanTV Home or the ambient clock is open",
+            badge = if (keepAwake) "ON" else "OFF",
+            active = keepAwake
+        ) {
+            KeepAwakePolicy.setEnabled(prefs, !CleanTVTheme.isKeepScreenAwakeEnabled(this))
+            refreshSettings("keep-awake")
+        }
 
         addSection("03  /  CLOCK & DATE", "Choose what appears in the home screen header")
         val clockOn = prefs.getBoolean("show_clock", true)
@@ -367,6 +378,13 @@ class CleanTVSettingsActivity : Activity() {
                     "This TV does not expose a Home-app selection screen.",
                     android.widget.Toast.LENGTH_LONG
                 ).show()
+            }
+        }
+        addRow("tv-sleep-settings", "TV Screen saver & sleep", "Open Android TV screen saver and device sleep settings") {
+            try {
+                startActivity(Intent(Settings.ACTION_DREAM_SETTINGS))
+            } catch (_: Exception) {
+                launchSubActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS))
             }
         }
         addRow("android-settings", "Android TV Settings", "Open the television's system settings") {

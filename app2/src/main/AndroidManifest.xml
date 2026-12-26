@@ -46,6 +46,9 @@
             <action android:name="android.settings.BLUETOOTH_SETTINGS" />
         </intent>
         <intent>
+            <action android:name="android.settings.DREAM_SETTINGS" />
+        </intent>
+        <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:mimeType="vnd.android.cursor.item/channel" />
         </intent>

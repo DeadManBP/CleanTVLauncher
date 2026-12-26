@@ -215,6 +215,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        CleanTVTheme.applyKeepScreenAwake(this)
         setContentView(R.layout.activity_main)
         initializeAppDiscovery(this)
         Thread { AppUpdateManager.clearCachedApks(applicationContext) }.start()
@@ -470,6 +471,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        CleanTVTheme.applyKeepScreenAwake(this)
         applyThemeSurfaces()
         applyClockAndDateOptions()
         applyHomeLayoutOptions()

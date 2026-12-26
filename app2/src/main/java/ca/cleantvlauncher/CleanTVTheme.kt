@@ -18,6 +18,7 @@ object CleanTVTheme {
     const val KEY_DYNAMIC_GLOW = "dynamic_app_glow"
     const val KEY_REDUCED_MOTION = "reduced_motion"
     const val KEY_IDLE_CLOCK_MINUTES = "idle_clock_minutes"
+    const val KEY_KEEP_SCREEN_AWAKE = KeepAwakePolicy.PREF_KEY
 
     val bgDeep = Color.rgb(11, 14, 20)
     val panelSurface = Color.argb(242, 17, 21, 29)
@@ -57,6 +58,17 @@ object CleanTVTheme {
     fun idleClockMinutes(context: Context): Int =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getInt(KEY_IDLE_CLOCK_MINUTES, 0)
+
+    fun isKeepScreenAwakeEnabled(context: Context): Boolean =
+        KeepAwakePolicy.isEnabled(context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE))
+
+    fun applyKeepScreenAwake(activity: android.app.Activity) {
+        if (isKeepScreenAwakeEnabled(activity)) {
+            activity.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            activity.window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
 
     fun accentColor(context: Context): Int = when (accentKey(context)) {
         "blue" -> Color.rgb(66, 158, 245)

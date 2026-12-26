@@ -22,6 +22,7 @@ class AmbientClockActivity : Activity() {
     @Suppress("DEPRECATION")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        CleanTVTheme.applyKeepScreenAwake(this)
         val built = AmbientClockScene(this)
         scene = built
         setContentView(built.rootView)
@@ -34,6 +35,7 @@ class AmbientClockActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        CleanTVTheme.applyKeepScreenAwake(this)
         scene?.start()
     }
 

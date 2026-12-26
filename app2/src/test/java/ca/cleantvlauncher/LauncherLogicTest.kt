@@ -154,6 +154,16 @@ class LauncherLogicTest {
         assertTrue(((bottom ushr 16) and 0xFF) < ((top ushr 16) and 0xFF))
     }
 
+    @Test
+    fun `keep awake policy defaults off and toggles cleanly`() {
+        val prefs = fakePrefs()
+        assertFalse(KeepAwakePolicy.isEnabled(prefs))
+        KeepAwakePolicy.setEnabled(prefs, true)
+        assertTrue(KeepAwakePolicy.isEnabled(prefs))
+        KeepAwakePolicy.setEnabled(prefs, false)
+        assertFalse(KeepAwakePolicy.isEnabled(prefs))
+    }
+
     private fun fakePrefs(): SharedPreferences {
         val data = HashMap<String, Any?>()
         val editor = Proxy.newProxyInstance(
