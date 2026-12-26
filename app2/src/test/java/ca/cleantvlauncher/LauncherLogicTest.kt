@@ -1,6 +1,7 @@
 package ca.cleantvlauncher
 
 import android.content.SharedPreferences
+import android.view.KeyEvent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -66,6 +67,24 @@ class LauncherLogicTest {
         assertEquals("21°C", loaded!!.temperature)
         assertEquals("Sunny", loaded.condition)
         assertTrue(WeatherCache.staleLabel(sample.savedAt).startsWith("Saved weather · "))
+    }
+
+    @Test
+    fun `remote confirm and quick menu helpers cover TV remotes and controllers`() {
+        assertTrue(RemoteInputKeys.isConfirmKey(KeyEvent.KEYCODE_DPAD_CENTER))
+        assertTrue(RemoteInputKeys.isConfirmKey(KeyEvent.KEYCODE_ENTER))
+        assertTrue(RemoteInputKeys.isConfirmKey(KeyEvent.KEYCODE_NUMPAD_ENTER))
+        assertTrue(RemoteInputKeys.isConfirmKey(KeyEvent.KEYCODE_BUTTON_A))
+        assertTrue(RemoteInputKeys.isConfirmKey(KeyEvent.KEYCODE_BUTTON_SELECT))
+        assertFalse(RemoteInputKeys.isConfirmKey(KeyEvent.KEYCODE_DPAD_DOWN))
+        assertFalse(RemoteInputKeys.isConfirmKey(KeyEvent.KEYCODE_BACK))
+
+        assertTrue(RemoteInputKeys.isQuickMenuKey(KeyEvent.KEYCODE_MENU))
+        assertTrue(RemoteInputKeys.isQuickMenuKey(KeyEvent.KEYCODE_INFO))
+        assertTrue(RemoteInputKeys.isQuickMenuKey(KeyEvent.KEYCODE_BOOKMARK))
+        assertTrue(RemoteInputKeys.isQuickMenuKey(KeyEvent.KEYCODE_BUTTON_X))
+        assertTrue(RemoteInputKeys.isQuickMenuKey(KeyEvent.KEYCODE_BUTTON_Y))
+        assertFalse(RemoteInputKeys.isQuickMenuKey(KeyEvent.KEYCODE_DPAD_CENTER))
     }
 
     private fun fakePrefs(): SharedPreferences {

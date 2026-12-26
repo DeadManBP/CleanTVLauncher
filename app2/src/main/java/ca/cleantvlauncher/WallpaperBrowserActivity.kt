@@ -67,6 +67,7 @@ class WallpaperBrowserActivity : Activity() {
             isFillViewport = true
             isFocusable = false
             isFocusableInTouchMode = false
+            descendantFocusability = android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS
             clipChildren = false
             clipToPadding = false
             isVerticalScrollBarEnabled = false
@@ -185,7 +186,7 @@ class WallpaperBrowserActivity : Activity() {
                     .start()
                 view.elevation = if (focused) dp(6).toFloat() else 0f
             }
-            row.setOnClickListener { importImage(item.uri) }
+            CleanTVTheme.wireConfirmAction(row) { importImage(item.uri) }
             list.addView(row)
             if (index == 0) row.tag = "first-image"
         }

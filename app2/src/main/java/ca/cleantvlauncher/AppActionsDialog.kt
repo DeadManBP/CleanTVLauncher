@@ -149,15 +149,7 @@ object AppActionsDialog {
                         .setDuration(100)
                         .start()
                 }
-                card.setOnClickListener { onClick() }
-                card.setOnKeyListener { _, keyCode, event ->
-                    if ((keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) &&
-                        event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
-                    ) {
-                        onClick()
-                        true
-                    } else false
-                }
+                CleanTVTheme.wireConfirmAction(card, onClick)
                 container.addView(card)
             }
 

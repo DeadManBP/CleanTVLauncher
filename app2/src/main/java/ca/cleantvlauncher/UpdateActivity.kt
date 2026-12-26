@@ -229,6 +229,8 @@ class UpdateActivity : Activity() {
 
         val scroll = ScrollView(this).apply {
             isFillViewport = true
+            isFocusable = false
+            isFocusableInTouchMode = false
             clipChildren = false
             clipToPadding = false
             isVerticalScrollBarEnabled = false
@@ -279,15 +281,7 @@ class UpdateActivity : Activity() {
                 .setDuration(110)
                 .start()
         }
-        card.setOnClickListener { action() }
-        card.setOnKeyListener { _, keyCode, event ->
-            if ((keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) &&
-                event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
-            ) {
-                action()
-                true
-            } else false
-        }
+        CleanTVTheme.wireConfirmAction(card, action)
         return card
     }
 

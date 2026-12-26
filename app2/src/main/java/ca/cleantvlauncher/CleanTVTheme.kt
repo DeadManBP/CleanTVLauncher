@@ -177,4 +177,52 @@ object CleanTVTheme {
     } catch (_: Exception) {
         "2.0"
     }
+
+    fun isConfirmKey(keyCode: Int): Boolean = RemoteInputKeys.isConfirmKey(keyCode)
+
+    fun isQuickMenuKey(keyCode: Int): Boolean = RemoteInputKeys.isQuickMenuKey(keyCode)
+
+    /**
+     * Wire immediate ACTION_DOWN activation for TV remotes (supporting DPAD_CENTER,
+     * ENTER, NUMPAD_ENTER, and gamepad select keys) plus standard touch click fallback.
+     */
+    fun wireConfirmAction(view: android.view.View, action: () -> Unit) {
+        view.setOnClickListener { action() }
+        view.setOnKeyListener { v, keyCode, event ->
+            if (isConfirmKey(keyCode)) {
+                when (event.action) {
+                    android.view.KeyEvent.ACTION_DOWN -> {
+                        if (event.repeatCount == 0) {
+                            v.isPressed = true
+                            action()
+                        }
+                        true
+                    }
+                    android.view.KeyEvent.ACTION_UP -> {
+                        v.isPressed = false
+                        true
+                    }
+                    else -> true
+                }
+            } else {
+                false
+            }
+        }
+    }
+}
+
+object RemoteInputKeys {
+    fun isConfirmKey(keyCode: Int): Boolean =
+        keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER ||
+            keyCode == android.view.KeyEvent.KEYCODE_ENTER ||
+            keyCode == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER ||
+            keyCode == android.view.KeyEvent.KEYCODE_BUTTON_A ||
+            keyCode == android.view.KeyEvent.KEYCODE_BUTTON_SELECT
+
+    fun isQuickMenuKey(keyCode: Int): Boolean =
+        keyCode == android.view.KeyEvent.KEYCODE_MENU ||
+            keyCode == android.view.KeyEvent.KEYCODE_INFO ||
+            keyCode == android.view.KeyEvent.KEYCODE_BOOKMARK ||
+            keyCode == android.view.KeyEvent.KEYCODE_BUTTON_X ||
+            keyCode == android.view.KeyEvent.KEYCODE_BUTTON_Y
 }

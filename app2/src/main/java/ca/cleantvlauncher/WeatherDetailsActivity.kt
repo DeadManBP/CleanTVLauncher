@@ -77,15 +77,7 @@ class WeatherDetailsActivity : Activity() {
                     .setDuration(110)
                     .start()
             }
-            setOnClickListener { loadWeatherDetails() }
-            setOnKeyListener { _, keyCode, event ->
-                if ((keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) &&
-                    event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
-                ) {
-                    loadWeatherDetails()
-                    true
-                } else false
-            }
+            CleanTVTheme.wireConfirmAction(this) { loadWeatherDetails() }
         }
         refreshCard.addView(label("Refresh forecast", Color.WHITE, 14f, true).apply {
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
@@ -98,6 +90,8 @@ class WeatherDetailsActivity : Activity() {
         val scroll = ScrollView(this).apply {
             isFillViewport = true
             isFocusable = false
+            isFocusableInTouchMode = false
+            descendantFocusability = android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS
             clipChildren = false
             clipToPadding = false
             isVerticalScrollBarEnabled = false
@@ -243,9 +237,11 @@ class WeatherDetailsActivity : Activity() {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             isFocusable = true
+            isFocusableInTouchMode = true
             isClickable = true
             setPadding(dp(14), dp(9), dp(14), dp(9))
             background = CleanTVTheme.cardDrawable(this@WeatherDetailsActivity, focused = false, radiusDp = 10)
+            CleanTVTheme.wireConfirmAction(this) {}
             setOnFocusChangeListener { view, hasFocus ->
                 view.background = CleanTVTheme.cardDrawable(this@WeatherDetailsActivity, focused = hasFocus, radiusDp = 10)
                 view.animate().scaleX(if (hasFocus) 1.025f else 1f)

@@ -117,10 +117,16 @@ class SystemInformationActivity : Activity() {
 
         val scroll = ScrollView(this).apply {
             isFillViewport = true
+            isFocusable = false
+            isFocusableInTouchMode = false
+            descendantFocusability = android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS
             isVerticalScrollBarEnabled = false
             addView(root)
         }
         setContentView(scroll)
+        root.post {
+            (0 until root.childCount).map { root.getChildAt(it) }.firstOrNull { it.isFocusable }?.requestFocus()
+        }
     }
 
     private fun readDisplaySize(): Pair<Int, Int> {
