@@ -40,12 +40,16 @@ object AppDiscoveryManager {
         if (receiverRegistered) return
 
         val appContext = context.applicationContext
-        val filter = IntentFilter().apply {
+        val packageFilter = IntentFilter().apply {
             addAction(Intent.ACTION_PACKAGE_ADDED)
             addAction(Intent.ACTION_PACKAGE_REMOVED)
             addAction(Intent.ACTION_PACKAGE_CHANGED)
             addAction(Intent.ACTION_PACKAGE_REPLACED)
             addDataScheme("package")
+        }
+        val externalFilter = IntentFilter().apply {
+            addAction(Intent.ACTION_EXTERNAL_APPLICATIONS_AVAILABLE)
+            addAction(Intent.ACTION_EXTERNAL_APPLICATIONS_UNAVAILABLE)
         }
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
@@ -55,14 +59,24 @@ object AppDiscoveryManager {
 
         try {
             if (Build.VERSION.SDK_INT >= 33) {
-                appContext.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+                appContext.registerReceiver(receiver, packageFilter, Context.RECEIVER_NOT_EXPORTED)
+                appContext.registerReceiver(receiver, externalFilter, Context.RECEIVER_NOT_EXPORTED)
             } else {
                 @Suppress("DEPRECATION")
-                appContext.registerReceiver(receiver, filter)
+                appContext.registerReceiver(receiver, packageFilter)
+                @Suppress("DEPRECATION")
+                appContext.registerReceiver(receiver, externalFilter)
             }
             receiverRegistered = true
         } catch (_: Exception) {
             // Discovery still works on devices that restrict dynamic receivers.
+        }
+    }
+
+    /** Release cached app icons/banners under background memory pressure without bumping state unnecessarily. */
+    fun releaseMemoryCache() {
+        synchronized(cacheLock) {
+            cachedApps = null
         }
     }
 

@@ -62,6 +62,7 @@ class AppDrawerActivity : Activity() {
         filterRow = findViewById(R.id.drawer_filters)
 
         applyDrawerTheme()
+        CleanTVTheme.applyPanelTransition(this)
         allApps = loadLaunchableApps(packageManager, packageName)
         buildFilters()
         renderApps(focusFirst = true)
@@ -111,8 +112,7 @@ class AppDrawerActivity : Activity() {
                 background = CleanTVTheme.chipDrawable(this@AppDrawerActivity, focused = false, selected = selected)
                 CleanTVTheme.wireConfirmAction(this) { selectFilter(filter) }
                 onFocusChangeListener = View.OnFocusChangeListener { view, focused ->
-                    view.animate().scaleX(if (focused) 1.06f else 1f)
-                        .scaleY(if (focused) 1.06f else 1f).setDuration(110).start()
+                    CleanTVTheme.animateFocusScale(view, focused, focusScale = 1.06f, durationMs = 110L)
                     view.background = CleanTVTheme.chipDrawable(
                         this@AppDrawerActivity,
                         focused = focused,
@@ -206,18 +206,28 @@ class AppDrawerActivity : Activity() {
                 val tile = LayoutInflater.from(this)
                     .inflate(R.layout.item_drawer_app, rowLayout, false)
                 tile.background = CleanTVTheme.cardDrawable(this, focused = false, radiusDp = 14)
+                CleanTVTheme.attachOutlineClip(tile, radiusDp = 14)
 
                 val iconView = tile.findViewById<ImageView>(R.id.drawer_app_banner)
-                iconView.background = GradientDrawable().apply {
-                    shape = GradientDrawable.RECTANGLE
-                    cornerRadius = dp(16).toFloat()
-                    setColor(if (isUtility) Color.rgb(44, 38, 28) else Color.rgb(31, 38, 51))
-                    setStroke(
-                        dp(1),
-                        if (isUtility) Color.argb(140, 255, 211, 77) else Color.argb(115, 92, 108, 132)
+                CleanTVTheme.attachOutlineClip(iconView, radiusDp = 16)
+                val iconDrawable = if (app.hasCustomIcon) app.icon else createFallbackIcon(app.label)
+                iconView.background = if (isUtility) {
+                    GradientDrawable().apply {
+                        shape = GradientDrawable.RECTANGLE
+                        cornerRadius = dp(16).toFloat()
+                        setColor(Color.rgb(44, 38, 28))
+                        setStroke(dp(1), Color.argb(140, 255, 211, 77))
+                    }
+                } else {
+                    CleanTVArtwork.tintedIconCardDrawable(
+                        this,
+                        app.packageName,
+                        iconDrawable,
+                        radiusDp = 16,
+                        accentFallback = CleanTVTheme.accentColor(this)
                     )
                 }
-                iconView.setImageDrawable(if (app.hasCustomIcon) app.icon else createFallbackIcon(app.label))
+                iconView.setImageDrawable(iconDrawable)
 
                 tile.findViewById<TextView>(R.id.drawer_app_label).apply {
                     text = app.label
@@ -272,10 +282,17 @@ class AppDrawerActivity : Activity() {
                     if (!focused) {
                         view.isPressed = false
                     }
-                    val scale = if (focused) 1.06f else 1f
-                    view.animate().scaleX(scale).scaleY(scale).setDuration(125).start()
+                    CleanTVTheme.animateFocusScale(view, focused, focusScale = 1.06f, durationMs = 125L)
                     view.elevation = if (focused) dp(7).toFloat() else 0f
-                    view.background = CleanTVTheme.cardDrawable(this, focused = focused, radiusDp = 14)
+                    val focusAccent = if (focused && !isUtility && CleanTVTheme.isDynamicGlowEnabled(this)) {
+                        CleanTVArtwork.accentForApp(app.packageName, iconDrawable, CleanTVTheme.accentColor(this))
+                    } else null
+                    view.background = CleanTVTheme.cardDrawable(
+                        this,
+                        focused = focused,
+                        radiusDp = 14,
+                        accentOverride = focusAccent
+                    )
                     if (focused) lastFocusedPkg = app.packageName
                 }
                 rowLayout.addView(tile)
@@ -424,6 +441,11 @@ class AppDrawerActivity : Activity() {
             return true
         }
         return super.onKeyDown(keyCode, event)
+    }
+
+    override fun finish() {
+        super.finish()
+        CleanTVTheme.applyPanelTransition(this)
     }
 
     private fun dp(value: Int): Int = CleanTVTheme.dp(this, value)

@@ -89,7 +89,7 @@
             android:orientation="horizontal" />
     </HorizontalScrollView>
 
-    <ScrollView
+    <ca.cleantvlauncher.TopFadeScrollView
         android:id="@+id/drawer_scroll"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
@@ -114,6 +114,6 @@
             android:clipChildren="false"
             android:clipToPadding="false"
             android:orientation="vertical" />
-    </ScrollView>
+    </ca.cleantvlauncher.TopFadeScrollView>
 
 </RelativeLayout>

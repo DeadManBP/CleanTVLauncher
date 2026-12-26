@@ -87,6 +87,73 @@ class LauncherLogicTest {
         assertFalse(RemoteInputKeys.isQuickMenuKey(KeyEvent.KEYCODE_DPAD_CENTER))
     }
 
+    @Test
+    fun `memory trim policy protects visible home and releases background caches`() {
+        assertFalse(MemoryTrimPolicy.shouldRelease(android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND, homeVisible = true))
+        assertFalse(MemoryTrimPolicy.shouldRelease(android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN, homeVisible = false))
+        assertTrue(MemoryTrimPolicy.shouldRelease(android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND, homeVisible = false))
+        assertTrue(MemoryTrimPolicy.shouldRelease(android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW, homeVisible = false))
+        assertTrue(MemoryTrimPolicy.shouldRelease(android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL, homeVisible = false))
+    }
+
+    @Test
+    fun `network pill formats online, unvalidated, and offline states cleanly`() {
+        val online = NetworkPillState.format(
+            connected = true,
+            validated = true,
+            transportName = "WI-FI",
+            rxBytesPerSec = 1_500_000L,
+            txBytesPerSec = 200_000L
+        )
+        assertEquals(ConnectivityLevel.ONLINE, online.level)
+        assertEquals("●  ↓ 1.5 MB/s   ↑ 200 KB/s", online.label)
+
+        val unvalidated = NetworkPillState.format(
+            connected = true,
+            validated = false,
+            transportName = "WI-FI",
+            rxBytesPerSec = 0L,
+            txBytesPerSec = 0L
+        )
+        assertEquals(ConnectivityLevel.NO_INTERNET, unvalidated.level)
+        assertTrue(unvalidated.label.startsWith("●  NO INTERNET"))
+
+        val offline = NetworkPillState.format(
+            connected = false,
+            validated = false,
+            transportName = "WI-FI",
+            rxBytesPerSec = 0L,
+            txBytesPerSec = 0L
+        )
+        assertEquals(ConnectivityLevel.OFFLINE, offline.level)
+        assertEquals("●  WI-FI OFFLINE", offline.label)
+    }
+
+    @Test
+    fun `hdmi input router prefers owning tv service or philips live tv without chooser`() {
+        val candidates = listOf("com.example.filemanager", "org.droidtv.playtv", "com.android.tv")
+        assertEquals("org.droidtv.playtv", LiveTvInputRouter.selectPreferredPackage(candidates, null))
+        assertEquals("com.android.tv", LiveTvInputRouter.selectPreferredPackage(candidates, "com.android.tv"))
+        assertEquals(null, LiveTvInputRouter.selectPreferredPackage(emptyList(), "org.droidtv.playtv"))
+    }
+
+    @Test
+    fun `artwork color sampler picks vibrant accent and keeps card gradient dark`() {
+        val redPixel = (0xFF shl 24) or (0xE5 shl 16) or (0x22 shl 8) or 0x33
+        val grayPixel = (0xFF shl 24) or (0x80 shl 16) or (0x80 shl 8) or 0x80
+        val sampled = ArtworkColorSampler.sampleAccentColor(intArrayOf(grayPixel, redPixel), 0xFF123456.toInt())
+        val sampledRed = (sampled ushr 16) and 0xFF
+        val sampledGreen = (sampled ushr 8) and 0xFF
+        assertTrue(sampledRed > sampledGreen + 80)
+
+        val fallback = 0xFFABCDEF.toInt()
+        assertEquals(fallback, ArtworkColorSampler.sampleAccentColor(intArrayOf(0x00000000), fallback))
+
+        val (top, bottom) = ArtworkColorSampler.darkCardGradientFromAccent(sampled)
+        assertTrue(((top ushr 16) and 0xFF) < 100)
+        assertTrue(((bottom ushr 16) and 0xFF) < ((top ushr 16) and 0xFF))
+    }
+
     private fun fakePrefs(): SharedPreferences {
         val data = HashMap<String, Any?>()
         val editor = Proxy.newProxyInstance(
