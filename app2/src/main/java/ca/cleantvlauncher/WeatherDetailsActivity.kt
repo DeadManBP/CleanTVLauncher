@@ -32,6 +32,7 @@ class WeatherDetailsActivity : Activity() {
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         window.setDimAmount(0.58f)
         window.setBackgroundDrawableResource(android.R.color.transparent)
+        CleanTVTheme.applyPanelTransition(this)
         val scrim = FrameLayout(this).apply {
             setBackgroundColor(Color.TRANSPARENT)
             isFocusable = false
@@ -87,15 +88,7 @@ class WeatherDetailsActivity : Activity() {
         })
         side.addView(refreshCard)
 
-        val scroll = ScrollView(this).apply {
-            isFillViewport = true
-            isFocusable = false
-            isFocusableInTouchMode = false
-            descendantFocusability = android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS
-            clipChildren = false
-            clipToPadding = false
-            isVerticalScrollBarEnabled = false
-        }
+        val scroll = TopFadeScrollView(this)
         content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             clipChildren = false
@@ -270,6 +263,11 @@ class WeatherDetailsActivity : Activity() {
 
     @Deprecated("Back closes the overlay")
     override fun onBackPressed() { finish() }
+
+    override fun finish() {
+        super.finish()
+        CleanTVTheme.applyPanelTransition(this)
+    }
 
     private fun dp(value: Int): Int = CleanTVTheme.dp(this, value)
 }

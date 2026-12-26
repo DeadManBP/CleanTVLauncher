@@ -44,11 +44,19 @@ class SystemInformationActivity : Activity() {
             setPadding(0, dp(2), 0, dp(3))
         })
         root.addView(TextView(this).apply {
-            text = "DEVICE DIAGNOSTICS  •  READ ONLY"
+            text = "DEVICE DIAGNOSTICS  •  HARDWARE & REMOTE"
             textSize = 11f
             letterSpacing = 0.12f
             setTextColor(CleanTVTheme.textMuted)
             setPadding(0, 0, 0, dp(15))
+        })
+
+        section(root, "REMOTE DIAGNOSTICS")
+        root.addView(makeActionRow(
+            title = "Test Physical Remote Buttons",
+            subtitle = "Inspect live keyCodes, scanCodes, input devices & press timing"
+        ) {
+            startActivity(android.content.Intent(this, RemoteKeyTestActivity::class.java))
         })
 
         val metrics = resources.displayMetrics
@@ -115,18 +123,51 @@ class SystemInformationActivity : Activity() {
             setPadding(0, dp(18), 0, dp(4))
         })
 
-        val scroll = ScrollView(this).apply {
-            isFillViewport = true
-            isFocusable = false
-            isFocusableInTouchMode = false
-            descendantFocusability = android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS
-            isVerticalScrollBarEnabled = false
+        val scroll = TopFadeScrollView(this, Color.rgb(11, 14, 20)).apply {
             addView(root)
         }
         setContentView(scroll)
         root.post {
             (0 until root.childCount).map { root.getChildAt(it) }.firstOrNull { it.isFocusable }?.requestFocus()
         }
+    }
+
+    private fun makeActionRow(title: String, subtitle: String, action: () -> Unit): LinearLayout {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            isFocusable = true
+            isFocusableInTouchMode = true
+            isClickable = true
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            background = CleanTVTheme.cardDrawable(this@SystemInformationActivity, focused = false, radiusDp = 11, selected = true)
+            setOnFocusChangeListener { view, hasFocus ->
+                view.background = CleanTVTheme.cardDrawable(
+                    this@SystemInformationActivity,
+                    focused = hasFocus,
+                    radiusDp = 11,
+                    selected = true
+                )
+                CleanTVTheme.animateFocusScale(view, hasFocus, focusScale = 1.015f)
+            }
+            CleanTVTheme.wireConfirmAction(this, action)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+        }
+        row.addView(TextView(this).apply {
+            text = title
+            textSize = 15f
+            typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+            setTextColor(Color.WHITE)
+        })
+        row.addView(TextView(this).apply {
+            text = subtitle
+            textSize = 12f
+            setTextColor(CleanTVTheme.textSecondary)
+            setPadding(0, dp(2), 0, 0)
+        })
+        return row
     }
 
     private fun readDisplaySize(): Pair<Int, Int> {

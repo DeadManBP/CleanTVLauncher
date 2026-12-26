@@ -15,6 +15,9 @@ import android.util.TypedValue
 object CleanTVTheme {
     const val PREFS_NAME = "clean_tv_prefs"
     const val KEY_THEME_ACCENT = "theme_accent"
+    const val KEY_DYNAMIC_GLOW = "dynamic_app_glow"
+    const val KEY_REDUCED_MOTION = "reduced_motion"
+    const val KEY_IDLE_CLOCK_MINUTES = "idle_clock_minutes"
 
     val bgDeep = Color.rgb(11, 14, 20)
     val panelSurface = Color.argb(242, 17, 21, 29)
@@ -43,6 +46,18 @@ object CleanTVTheme {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getString(KEY_THEME_ACCENT, "crimson") ?: "crimson"
 
+    fun isDynamicGlowEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_DYNAMIC_GLOW, true)
+
+    fun isReducedMotionEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_REDUCED_MOTION, false)
+
+    fun idleClockMinutes(context: Context): Int =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getInt(KEY_IDLE_CLOCK_MINUTES, 0)
+
     fun accentColor(context: Context): Int = when (accentKey(context)) {
         "blue" -> Color.rgb(66, 158, 245)
         "green" -> Color.rgb(58, 192, 138)
@@ -64,47 +79,129 @@ object CleanTVTheme {
     fun glassPanelDrawable(
         context: Context,
         radiusDp: Int = 20,
-        focused: Boolean = false
-    ): GradientDrawable = GradientDrawable().apply {
-        shape = GradientDrawable.RECTANGLE
-        cornerRadius = dp(context, radiusDp).toFloat()
-        setColor(if (focused) accentFocusFill(context) else glassSurface)
-        setStroke(
-            dp(context, if (focused) 2 else 1),
-            if (focused) accentColor(context) else glassBorder
-        )
+        focused: Boolean = false,
+        accentOverride: Int? = null
+    ): android.graphics.drawable.Drawable {
+        val radiusPx = dp(context, radiusDp).toFloat()
+        val accent = accentOverride ?: accentColor(context)
+        val fill = if (focused) {
+            if (accentOverride != null) ArtworkColorSampler.darkCardGradientFromAccent(accent).first
+            else accentFocusFill(context)
+        } else {
+            glassSurface
+        }
+        val stroke = when {
+            focused -> accent
+            accentOverride != null -> ArtworkColorSampler.withAlpha(accentOverride, 132)
+            else -> glassBorder
+        }
+        val base = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = radiusPx
+            setColor(fill)
+            setStroke(dp(context, if (focused) 2 else 1), stroke)
+        }
+        return withTopSpecularSheen(context, base, radiusPx, topAlpha = if (focused) 34 else 22)
     }
 
-    fun dockPillDrawable(context: Context): GradientDrawable = GradientDrawable().apply {
-        shape = GradientDrawable.RECTANGLE
-        cornerRadius = dp(context, 28).toFloat()
-        setColor(dockGlass)
-        setStroke(dp(context, 1), dockBorder)
+    fun dockPillDrawable(context: Context): android.graphics.drawable.Drawable {
+        // Concentric outer corner radius: tile (14dp) + dock padding (10dp) = 24dp.
+        val radiusPx = dp(context, 24).toFloat()
+        val base = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = radiusPx
+            setColor(dockGlass)
+            setStroke(dp(context, 1), dockBorder)
+        }
+        return withTopSpecularSheen(context, base, radiusPx, topAlpha = 24)
     }
 
     fun cardDrawable(
         context: Context,
         focused: Boolean,
         radiusDp: Int = 12,
-        selected: Boolean = false
-    ): GradientDrawable = GradientDrawable().apply {
-        shape = GradientDrawable.RECTANGLE
-        cornerRadius = dp(context, radiusDp).toFloat()
-        setColor(
-            when {
-                focused -> accentFocusFill(context)
-                selected -> Color.argb(235, 31, 39, 52)
-                else -> cardSurface
+        selected: Boolean = false,
+        accentOverride: Int? = null
+    ): android.graphics.drawable.Drawable {
+        val radiusPx = dp(context, radiusDp).toFloat()
+        val accent = accentOverride ?: accentColor(context)
+        val base = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = radiusPx
+            setColor(
+                when {
+                    focused && accentOverride != null ->
+                        ArtworkColorSampler.darkCardGradientFromAccent(accent).first
+                    focused -> accentFocusFill(context)
+                    selected -> Color.argb(235, 31, 39, 52)
+                    else -> cardSurface
+                }
+            )
+            setStroke(
+                dp(context, if (focused || selected) 2 else 1),
+                when {
+                    focused -> accent
+                    selected -> ArtworkColorSampler.withAlpha(accent, 135)
+                    else -> cardBorder
+                }
+            )
+        }
+        return if (focused) withTopSpecularSheen(context, base, radiusPx, topAlpha = 36) else base
+    }
+
+    private fun withTopSpecularSheen(
+        context: Context,
+        base: GradientDrawable,
+        radiusPx: Float,
+        topAlpha: Int
+    ): android.graphics.drawable.LayerDrawable {
+        val sheen = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(Color.argb(topAlpha, 255, 255, 255), Color.TRANSPARENT)
+        ).apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = radiusPx
+        }
+        return android.graphics.drawable.LayerDrawable(arrayOf(base, sheen)).apply {
+            setLayerInset(1, dp(context, 1), dp(context, 1), dp(context, 1), dp(context, 16))
+        }
+    }
+
+    fun animateFocusScale(
+        view: android.view.View,
+        focused: Boolean,
+        focusScale: Float = 1.06f,
+        durationMs: Long = 135L
+    ) {
+        view.animate().cancel()
+        val reduced = isReducedMotionEnabled(view.context)
+        val scale = if (focused) focusScale else 1f
+        val anim = view.animate()
+            .scaleX(scale)
+            .scaleY(scale)
+            .setDuration(if (reduced) 75L else durationMs)
+            .setInterpolator(android.view.animation.DecelerateInterpolator(1.35f))
+        if (!reduced) {
+            anim.withLayer()
+        }
+        anim.start()
+    }
+
+    fun attachOutlineClip(view: android.view.View, radiusDp: Int) {
+        val radiusPx = dp(view.context, radiusDp).toFloat()
+        view.outlineProvider = object : android.view.ViewOutlineProvider() {
+            override fun getOutline(v: android.view.View, outline: android.graphics.Outline) {
+                outline.setRoundRect(0, 0, v.width, v.height, radiusPx)
             }
-        )
-        setStroke(
-            dp(context, if (focused || selected) 2 else 1),
-            when {
-                focused -> accentColor(context)
-                selected -> accentSoftBorder(context)
-                else -> cardBorder
-            }
-        )
+        }
+        view.clipToOutline = true
+    }
+
+    @Suppress("DEPRECATION")
+    fun applyPanelTransition(activity: android.app.Activity) {
+        if (!isReducedMotionEnabled(activity)) {
+            activity.overridePendingTransition(R.anim.panel_enter, R.anim.panel_exit)
+        }
     }
 
     fun chipDrawable(context: Context, focused: Boolean, selected: Boolean): GradientDrawable =

@@ -227,14 +227,7 @@ class UpdateActivity : Activity() {
             setPadding(0, dp(16), 0, 0)
         })
 
-        val scroll = ScrollView(this).apply {
-            isFillViewport = true
-            isFocusable = false
-            isFocusableInTouchMode = false
-            clipChildren = false
-            clipToPadding = false
-            isVerticalScrollBarEnabled = false
-            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+        val scroll = TopFadeScrollView(this).apply {
             background = CleanTVTheme.overlaySheetDrawable(this@UpdateActivity, leftCornerDp = 22, alphaPercent = 96)
             elevation = dp(18).toFloat()
             addView(side, ViewGroup.LayoutParams(-1, -2))
@@ -242,6 +235,7 @@ class UpdateActivity : Activity() {
         val width = minOf(dp(520), (resources.displayMetrics.widthPixels * 0.48f).toInt())
         scrim.addView(scroll, FrameLayout.LayoutParams(width, -1, Gravity.END))
         setContentView(scrim)
+        CleanTVTheme.applyPanelTransition(this)
 
         renderState()
         startCheck()
@@ -490,6 +484,11 @@ class UpdateActivity : Activity() {
     override fun onBackPressed() {
         cancelled.set(true)
         finish()
+    }
+
+    override fun finish() {
+        super.finish()
+        CleanTVTheme.applyPanelTransition(this)
     }
 
     private fun dp(value: Int): Int = CleanTVTheme.dp(this, value)

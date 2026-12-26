@@ -67,6 +67,7 @@ class MainActivity : Activity() {
     private lateinit var heroDot: View
     private lateinit var heroCard: View
     private lateinit var wallpaperView: ImageView
+    private lateinit var heroAmbientView: ImageView
     private lateinit var wallpaperDim: View
     private lateinit var weatherWidget: View
     private lateinit var weatherIcon: TextView
@@ -85,7 +86,9 @@ class MainActivity : Activity() {
     private var lastFocusedDockPkg: String? = null
     private var lastDockStateKey: String? = null
     private var lastWallpaperSourceKey: String? = null
+    private var lastHeroAccentColor: Int? = null
     private var lastWeatherSuccessAt = 0L
+    private var homeStarted = false
     private val wallpaperLoadGeneration = AtomicInteger(0)
 
     private var connectivityCallback: ConnectivityManager.NetworkCallback? = null
@@ -123,6 +126,15 @@ class MainActivity : Activity() {
             clockHandler.postDelayed(this, 30 * 60 * 1000L)
         }
     }
+    private val idleClockTick = Runnable {
+        if (homeStarted && !isFinishing && !isDestroyed) {
+            try {
+                startActivity(Intent(this@MainActivity, AmbientClockActivity::class.java))
+            } catch (_: Exception) {
+                // Keep home alive if clock activity cannot start.
+            }
+        }
+    }
 
     private fun applyClockAndDateOptions() {
         val prefs = getSharedPreferences(CleanTVTheme.PREFS_NAME, MODE_PRIVATE)
@@ -153,11 +165,12 @@ class MainActivity : Activity() {
 
     private fun applyThemeSurfaces() {
         val accent = CleanTVTheme.accentColor(this)
-        heroCard.background = CleanTVTheme.glassPanelDrawable(this, radiusDp = 22, focused = false)
-        heroKicker.setTextColor(accent)
+        val heroAccent = if (CleanTVTheme.isDynamicGlowEnabled(this)) lastHeroAccentColor else null
+        heroCard.background = CleanTVTheme.glassPanelDrawable(this, radiusDp = 22, focused = false, accentOverride = heroAccent)
+        heroKicker.setTextColor(heroAccent ?: accent)
         heroDot.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
-            setColor(accent)
+            setColor(heroAccent ?: accent)
         }
         weatherWidget.background = CleanTVTheme.glassPanelDrawable(this, radiusDp = 18, focused = weatherWidget.hasFocus())
         networkSpeed.background = CleanTVTheme.glassPanelDrawable(this, radiusDp = 14, focused = false)
@@ -215,6 +228,7 @@ class MainActivity : Activity() {
         heroKicker = findViewById(R.id.hero_kicker)
         heroDot = findViewById(R.id.hero_dot)
         heroCard = findViewById(R.id.hero_card)
+        CleanTVTheme.attachOutlineClip(heroCard, radiusDp = 22)
         clock.typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
         clock.letterSpacing = 0.015f
         dateView.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
@@ -222,6 +236,7 @@ class MainActivity : Activity() {
         heroLabel.typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
         heroLabel.letterSpacing = 0.02f
         wallpaperView = findViewById(R.id.wallpaper)
+        heroAmbientView = findViewById(R.id.hero_ambient)
         wallpaperDim = findViewById(R.id.wallpaper_dim)
         weatherWidget = findViewById(R.id.weather_widget)
         weatherIcon = findViewById(R.id.weather_icon)
@@ -241,10 +256,7 @@ class MainActivity : Activity() {
             control.isClickable = true
             control.setOnFocusChangeListener { view, focused ->
                 view.background = CleanTVTheme.cardDrawable(this, focused, radiusDp = 10)
-                view.animate().scaleX(if (focused) 1.08f else 1f)
-                    .scaleY(if (focused) 1.08f else 1f)
-                    .setDuration(130)
-                    .start()
+                CleanTVTheme.animateFocusScale(view, focused, focusScale = 1.08f, durationMs = 130L)
                 view.elevation = if (focused) dp(4).toFloat() else 0f
             }
         }
@@ -273,10 +285,7 @@ class MainActivity : Activity() {
             isClickable = true
             setOnFocusChangeListener { view, focused ->
                 view.background = CleanTVTheme.glassPanelDrawable(this@MainActivity, radiusDp = 18, focused = focused)
-                view.animate().scaleX(if (focused) 1.04f else 1f)
-                    .scaleY(if (focused) 1.04f else 1f)
-                    .setDuration(140)
-                    .start()
+                CleanTVTheme.animateFocusScale(view, focused, focusScale = 1.04f, durationMs = 140L)
                 view.elevation = if (focused) dp(6).toFloat() else 0f
             }
             isFocusableInTouchMode = true
@@ -330,7 +339,18 @@ class MainActivity : Activity() {
         lastLaunchAt = now
         lastLaunchPkg = app.packageName
         try {
-            startActivity(app.launch)
+            val intent = if (app.packageName == "ca.cleantvlauncher.xbox-input") {
+                Intent(app.launch).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    val candidates = packageManager.queryIntentActivities(this, 0)
+                        .mapNotNull { it.activityInfo?.packageName }
+                        .distinct()
+                    LiveTvInputRouter.selectPreferredPackage(candidates, null)?.let { setPackage(it) }
+                }
+            } else {
+                app.launch
+            }
+            startActivity(intent)
             recordAppLaunch(this, app.packageName)
         } catch (_: Exception) {
             // Never let a bad launch intent kill the launcher.
@@ -365,6 +385,19 @@ class MainActivity : Activity() {
         return target.requestFocus()
     }
 
+    private fun restartIdleClock() {
+        clockHandler.removeCallbacks(idleClockTick)
+        val mins = CleanTVTheme.idleClockMinutes(this)
+        if (homeStarted && mins > 0) {
+            clockHandler.postDelayed(idleClockTick, mins * 60_000L)
+        }
+    }
+
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        restartIdleClock()
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus && currentFocus == null) {
@@ -373,6 +406,9 @@ class MainActivity : Activity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            restartIdleClock()
+        }
         if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && currentFocus == null) {
             val code = event.keyCode
             if (code == KeyEvent.KEYCODE_DPAD_UP ||
@@ -403,6 +439,35 @@ class MainActivity : Activity() {
         return super.onKeyDown(keyCode, event)
     }
 
+    override fun onStart() {
+        super.onStart()
+        homeStarted = true
+    }
+
+    override fun onStop() {
+        homeStarted = false
+        val state = android.app.ActivityManager.RunningAppProcessInfo()
+        android.app.ActivityManager.getMyMemoryState(state)
+        if (MemoryTrimPolicy.shouldRelease(state.lastTrimLevel, homeStarted)) {
+            onTrimMemory(state.lastTrimLevel)
+        }
+        super.onStop()
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (!MemoryTrimPolicy.shouldRelease(level, homeStarted)) return
+        lastWallpaperSourceKey = null
+        wallpaperView.setImageDrawable(null)
+        wallpaperView.visibility = View.GONE
+        heroAmbientView.setImageDrawable(null)
+        heroAmbientView.visibility = View.GONE
+        wallpaperDim.visibility = View.GONE
+        CleanTVArtwork.clearCaches()
+        AppDiscoveryManager.releaseMemoryCache()
+    }
+
     override fun onResume() {
         super.onResume()
         applyThemeSurfaces()
@@ -411,6 +476,7 @@ class MainActivity : Activity() {
         loadDock(force = false)
         loadWallpaperIfNeeded()
         refreshNowPlaying()
+        restartIdleClock()
 
         lastRxBytes = TrafficStats.getTotalRxBytes()
         lastTxBytes = TrafficStats.getTotalTxBytes()
@@ -425,6 +491,7 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        clockHandler.removeCallbacks(idleClockTick)
         clockHandler.removeCallbacks(clockTick)
         clockHandler.removeCallbacks(networkTick)
         clockHandler.removeCallbacks(mediaTick)
@@ -504,18 +571,57 @@ class MainActivity : Activity() {
         }
     }
 
-    /** Show whole-device network throughput using Android's cumulative traffic counters. */
+    /** Show whole-device network throughput plus live Wi-Fi / offline state on the Home pill. */
+    @Suppress("DEPRECATION")
     private fun refreshNetworkSpeed() {
+        val (connected, validated, transportName) = try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                val active = cm?.activeNetwork
+                val caps = active?.let { cm.getNetworkCapabilities(it) }
+                val isConn = caps != null
+                val isVal = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true &&
+                    caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                val kind = when {
+                    caps?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true -> "ETHERNET"
+                    caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true -> "WI-FI"
+                    else -> "WI-FI"
+                }
+                Triple(isConn, isVal, kind)
+            } else {
+                val activeInfo = cm?.activeNetworkInfo
+                val isConn = activeInfo?.isConnected == true
+                val kind = if (activeInfo?.type == ConnectivityManager.TYPE_ETHERNET) "ETHERNET" else "WI-FI"
+                Triple(isConn, isConn, kind)
+            }
+        } catch (_: Exception) {
+            Triple(false, false, "WI-FI")
+        }
+
         val rx = TrafficStats.getTotalRxBytes()
         val tx = TrafficStats.getTotalTxBytes()
         val now = SystemClock.elapsedRealtime()
         val elapsedSeconds = ((now - lastNetworkSampleAt).coerceAtLeast(1L)) / 1000.0
-        if (rx < 0L || tx < 0L || lastRxBytes < 0L || lastTxBytes < 0L) {
-            networkSpeed.text = "WI-FI  ·  SPEED UNAVAILABLE"
-        } else {
-            val down = ((rx - lastRxBytes).coerceAtLeast(0L) / elapsedSeconds).toLong()
-            val up = ((tx - lastTxBytes).coerceAtLeast(0L) / elapsedSeconds).toLong()
-            networkSpeed.text = "↓ ${formatRate(down)}   ↑ ${formatRate(up)}"
+        val hasRates = rx >= 0L && tx >= 0L && lastRxBytes >= 0L && lastTxBytes >= 0L
+        val downRate = if (hasRates) ((rx - lastRxBytes).coerceAtLeast(0L) / elapsedSeconds).toLong() else null
+        val upRate = if (hasRates) ((tx - lastTxBytes).coerceAtLeast(0L) / elapsedSeconds).toLong() else null
+
+        val presentation = NetworkPillState.format(connected, validated, transportName, downRate, upRate)
+        networkSpeed.text = presentation.label
+        when (presentation.level) {
+            ConnectivityLevel.ONLINE -> {
+                networkSpeed.setTextColor(Color.rgb(220, 232, 245))
+                networkSpeed.background = CleanTVTheme.glassPanelDrawable(this, radiusDp = 14, focused = false)
+            }
+            ConnectivityLevel.NO_INTERNET, ConnectivityLevel.OFFLINE -> {
+                networkSpeed.setTextColor(CleanTVTheme.statusWarnText)
+                networkSpeed.background = CleanTVTheme.glassPanelDrawable(
+                    this,
+                    radiusDp = 14,
+                    focused = false,
+                    accentOverride = CleanTVTheme.statusWarnStroke
+                )
+            }
         }
         lastRxBytes = rx
         lastTxBytes = tx
@@ -785,6 +891,7 @@ class MainActivity : Activity() {
         tile.tag = app
         tile.isFocusable = true
         tile.isFocusableInTouchMode = true
+        CleanTVTheme.attachOutlineClip(tile, radiusDp = 14)
         val params = LinearLayout.LayoutParams(dp(tileWidthDp), dp(tileWidthDp))
         params.marginStart = dp(4)
         params.marginEnd = dp(4)
@@ -837,13 +944,19 @@ class MainActivity : Activity() {
             if (!hasFocus) {
                 v.isPressed = false
             }
-            val s = if (hasFocus) 1.12f else 1.0f
-            v.animate().scaleX(s).scaleY(s).setDuration(170).start()
+            CleanTVTheme.animateFocusScale(v, hasFocus, focusScale = 1.12f, durationMs = 170L)
             v.elevation = if (hasFocus) dp(6).toFloat() else 0f
-            v.background = CleanTVTheme.cardDrawable(this, hasFocus, radiusDp = 14)
+            val dynamicAccent = if (hasFocus && canQuickMenu && CleanTVTheme.isDynamicGlowEnabled(this)) {
+                CleanTVArtwork.accentForApp(app.packageName, app.banner ?: app.icon, CleanTVTheme.accentColor(this))
+            } else null
+            v.background = CleanTVTheme.cardDrawable(this, hasFocus, radiusDp = 14, accentOverride = dynamicAccent)
             indicator.visibility = if (hasFocus) View.VISIBLE else View.INVISIBLE
             if (hasFocus) {
-                indicator.background = makeIndicatorDrawable()
+                indicator.background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dp(2).toFloat()
+                    setColor(dynamicAccent ?: CleanTVTheme.accentColor(this@MainActivity))
+                }
                 lastFocusedDockPkg = app.packageName
                 updateHero(app)
             }
@@ -852,7 +965,8 @@ class MainActivity : Activity() {
     }
 
     private fun updateHero(app: AppEntry) {
-        heroBanner.setImageDrawable(app.banner ?: app.icon)
+        val artwork = app.banner ?: app.icon
+        heroBanner.setImageDrawable(artwork)
         heroLabel.text = app.label
         val kind = when (app.packageName) {
             "ca.cleantvlauncher.xbox-input",
@@ -862,6 +976,36 @@ class MainActivity : Activity() {
             else -> AppCategoryClassifier.categoryFor(this, app).name
         }
         heroKicker.text = "NOW SELECTED  ·  $kind"
+        if (CleanTVTheme.isDynamicGlowEnabled(this)) {
+            val sampled = CleanTVArtwork.accentForApp(app.packageName, artwork, CleanTVTheme.accentColor(this))
+            lastHeroAccentColor = sampled
+            heroCard.background = CleanTVTheme.glassPanelDrawable(this, radiusDp = 22, focused = false, accentOverride = sampled)
+            heroKicker.setTextColor(sampled)
+            heroDot.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(sampled)
+            }
+            val ambientBitmap = if (isRealUserApp(app)) CleanTVArtwork.heroBackdropBitmap(app.packageName, artwork) else null
+            if (ambientBitmap != null) {
+                heroAmbientView.alpha = if (wallpaperView.visibility == View.VISIBLE) 0.42f else 0.30f
+                heroAmbientView.setImageBitmap(ambientBitmap)
+                heroAmbientView.visibility = View.VISIBLE
+            } else {
+                heroAmbientView.setImageDrawable(null)
+                heroAmbientView.visibility = View.GONE
+            }
+        } else {
+            lastHeroAccentColor = null
+            val accent = CleanTVTheme.accentColor(this)
+            heroCard.background = CleanTVTheme.glassPanelDrawable(this, radiusDp = 22, focused = false)
+            heroKicker.setTextColor(accent)
+            heroDot.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(accent)
+            }
+            heroAmbientView.setImageDrawable(null)
+            heroAmbientView.visibility = View.GONE
+        }
     }
 
     private fun hasStoragePermission(): Boolean {

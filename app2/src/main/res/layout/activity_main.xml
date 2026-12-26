@@ -15,6 +15,16 @@
         android:scaleType="centerCrop"
         android:visibility="gone" />
 
+    <ImageView
+        android:id="@+id/hero_ambient"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_alignParentTop="true"
+        android:layout_alignParentStart="true"
+        android:alpha="0.46"
+        android:scaleType="fitXY"
+        android:visibility="gone" />
+
     <View
         android:id="@+id/wallpaper_dim"
         android:layout_width="match_parent"

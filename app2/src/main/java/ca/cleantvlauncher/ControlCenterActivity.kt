@@ -170,15 +170,9 @@ class ControlCenterActivity : Activity() {
             setPadding(0, dp(16), 0, 0)
         })
 
-        val scroll = ScrollView(this).apply {
-            isFillViewport = true
-            isFocusable = false
-            isFocusableInTouchMode = false
+        val scroll = TopFadeScrollView(this).apply {
             isSmoothScrollingEnabled = true
-            clipChildren = false
-            clipToPadding = false
             overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
-            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
             background = CleanTVTheme.overlaySheetDrawable(this@ControlCenterActivity, leftCornerDp = 22, alphaPercent = 96)
             elevation = dp(18).toFloat()
             addView(side, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -186,6 +180,7 @@ class ControlCenterActivity : Activity() {
         val width = minOf(dp(440), (resources.displayMetrics.widthPixels * 0.44f).toInt())
         scrim.addView(scroll, FrameLayout.LayoutParams(width, FrameLayout.LayoutParams.MATCH_PARENT, Gravity.END))
         setContentView(scrim)
+        CleanTVTheme.applyPanelTransition(this)
         xboxButton.post { xboxButton.requestFocus() }
     }
 
@@ -218,10 +213,7 @@ class ControlCenterActivity : Activity() {
             background = CleanTVTheme.cardDrawable(this@ControlCenterActivity, focused = false, radiusDp = 10)
             setOnFocusChangeListener { view, focused ->
                 view.background = CleanTVTheme.cardDrawable(this@ControlCenterActivity, focused = focused, radiusDp = 10)
-                view.animate().scaleX(if (focused) 1.04f else 1f)
-                    .scaleY(if (focused) 1.04f else 1f)
-                    .setDuration(120)
-                    .start()
+                CleanTVTheme.animateFocusScale(view, focused, focusScale = 1.04f, durationMs = 120L)
             }
             CleanTVTheme.wireConfirmAction(this) { action() }
         }
@@ -354,10 +346,7 @@ class ControlCenterActivity : Activity() {
         })
         card.setOnFocusChangeListener { view, focused ->
             view.background = CleanTVTheme.cardDrawable(this@ControlCenterActivity, focused = focused, radiusDp = 11)
-            view.animate().scaleX(if (focused) 1.025f else 1f)
-                .scaleY(if (focused) 1.025f else 1f)
-                .setDuration(120)
-                .start()
+            CleanTVTheme.animateFocusScale(view, focused, focusScale = 1.025f, durationMs = 120L)
             view.elevation = if (focused) dp(6).toFloat() else 0f
         }
         CleanTVTheme.wireConfirmAction(card, action)
@@ -390,24 +379,36 @@ class ControlCenterActivity : Activity() {
             ) return@forEachIndexed
 
             root.addView(actionButton(label, "Switch to this TV input") {
-                try {
-                    val uri = TvContract.buildChannelUriForPassthroughInput(input.id)
-                    launchActivityDebounced(Intent(Intent.ACTION_VIEW, uri))
-                    finish()
-                } catch (_: Exception) {
-                    openSettings(Settings.ACTION_SETTINGS)
-                }
+                launchPassthroughUri(
+                    TvContract.buildChannelUriForPassthroughInput(input.id),
+                    input.serviceInfo?.packageName
+                )
             })
         }
     }
 
     private fun launchXbox() {
+        launchPassthroughUri(
+            android.net.Uri.parse(
+                "content://android.media.tv/passthrough/com.mediatek.tvinput%2F.hdmi.HDMIInputService%2FHW1"
+            ),
+            null
+        )
+    }
+
+    private fun launchPassthroughUri(uri: android.net.Uri, inputServicePkg: String?) {
         try {
-            launchActivityDebounced(Intent(Intent.ACTION_VIEW).apply {
-                data = android.net.Uri.parse(
-                    "content://android.media.tv/passthrough/com.mediatek.tvinput%2F.hdmi.HDMIInputService%2FHW1"
-                )
-            })
+            val baseIntent = Intent(Intent.ACTION_VIEW, uri).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            val candidates = packageManager.queryIntentActivities(baseIntent, 0)
+                .mapNotNull { it.activityInfo?.packageName }
+                .distinct()
+            val preferred = LiveTvInputRouter.selectPreferredPackage(candidates, inputServicePkg)
+            if (preferred != null) {
+                baseIntent.setPackage(preferred)
+            }
+            launchActivityDebounced(baseIntent)
             finish()
         } catch (_: Exception) {
             openSettings(Settings.ACTION_SETTINGS)
@@ -437,6 +438,11 @@ class ControlCenterActivity : Activity() {
             return true
         }
         return super.onKeyDown(keyCode, event)
+    }
+
+    override fun finish() {
+        super.finish()
+        CleanTVTheme.applyPanelTransition(this)
     }
 
     @Deprecated("Back closes the overlay")

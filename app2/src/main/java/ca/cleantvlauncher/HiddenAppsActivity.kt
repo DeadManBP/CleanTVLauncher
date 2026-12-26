@@ -58,15 +58,9 @@ class HiddenAppsActivity : Activity() {
             clipChildren = false
             clipToPadding = false
         }
-        val scroll = ScrollView(this).apply {
+        val scroll = TopFadeScrollView(this, Color.rgb(11, 14, 20)).apply {
             isFillViewport = false
-            isFocusable = false
-            isFocusableInTouchMode = false
-            descendantFocusability = android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS
-            clipChildren = false
-            clipToPadding = false
             scrollBarStyle = View.SCROLLBARS_INSIDE_OVERLAY
-            isVerticalScrollBarEnabled = false
             addView(list)
         }
         root.addView(scroll, LinearLayout.LayoutParams(

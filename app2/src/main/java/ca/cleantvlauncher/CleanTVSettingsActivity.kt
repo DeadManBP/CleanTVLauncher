@@ -44,14 +44,7 @@ class CleanTVSettingsActivity : Activity() {
             isFocusable = false
         }
 
-        scroll = ScrollView(this).apply {
-            isFillViewport = true
-            isFocusable = false
-            isFocusableInTouchMode = false
-            clipChildren = false
-            clipToPadding = false
-            isVerticalScrollBarEnabled = false
-            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+        scroll = TopFadeScrollView(this).apply {
             addView(root)
         }
 
@@ -68,6 +61,7 @@ class CleanTVSettingsActivity : Activity() {
             FrameLayout.LayoutParams(panelWidth, FrameLayout.LayoutParams.MATCH_PARENT, Gravity.END)
         )
         setContentView(scrim)
+        CleanTVTheme.applyPanelTransition(this)
         renderSettings(focusTag = "choose-wallpaper")
     }
 
@@ -183,6 +177,37 @@ class CleanTVSettingsActivity : Activity() {
             prefs.edit().putString("clock_size", next).apply()
             refreshSettings("clock-size")
         }
+        val dynamicGlow = CleanTVTheme.isDynamicGlowEnabled(this)
+        addRow(
+            "dynamic-glow",
+            "Dynamic app glow",
+            "Tint hero artwork backdrop and focus halo from the selected app",
+            badge = if (dynamicGlow) "ON" else "OFF",
+            active = dynamicGlow
+        ) {
+            prefs.edit().putBoolean(CleanTVTheme.KEY_DYNAMIC_GLOW, !CleanTVTheme.isDynamicGlowEnabled(this)).apply()
+            refreshSettings("dynamic-glow")
+        }
+        val idleMinutes = CleanTVTheme.idleClockMinutes(this)
+        addRow(
+            "idle-clock",
+            "Idle clock screensaver",
+            "Show an ambient dim clock when idle on the Home screen",
+            badge = if (idleMinutes > 0) "$idleMinutes MIN" else "OFF",
+            active = idleMinutes > 0
+        ) {
+            val cycle = listOf(0, 3, 5, 10)
+            val idx = cycle.indexOf(CleanTVTheme.idleClockMinutes(this)).coerceAtLeast(0)
+            prefs.edit().putInt(CleanTVTheme.KEY_IDLE_CLOCK_MINUTES, cycle[(idx + 1) % cycle.size]).apply()
+            refreshSettings("idle-clock")
+        }
+        addRow(
+            "preview-clock",
+            "Preview ambient clock",
+            "Test the built-in clock screensaver now (also selectable in TV Display > Screen saver)"
+        ) {
+            launchSubActivity(Intent(this, AmbientClockActivity::class.java))
+        }
 
         addSection("03  /  CLOCK & DATE", "Choose what appears in the home screen header")
         val clockOn = prefs.getBoolean("show_clock", true)
@@ -236,6 +261,18 @@ class CleanTVSettingsActivity : Activity() {
             }
             prefs.edit().putString("theme_accent", next).apply()
             refreshSettings("theme-accent")
+        }
+
+        val reducedMotion = CleanTVTheme.isReducedMotionEnabled(this)
+        addRow(
+            "reduced-motion",
+            "Motion speed",
+            "Switch to fast low-overhead focus snaps for instant remote response",
+            badge = if (reducedMotion) "REDUCED" else "SMOOTH",
+            active = reducedMotion
+        ) {
+            prefs.edit().putBoolean(CleanTVTheme.KEY_REDUCED_MOTION, !CleanTVTheme.isReducedMotionEnabled(this)).apply()
+            refreshSettings("reduced-motion")
         }
 
         val dimAmount = prefs.getFloat("drawer_dim_amount", 0.62f)
@@ -439,10 +476,7 @@ class CleanTVSettingsActivity : Activity() {
                 selected = active
             )
             view.elevation = if (focused) dp(6).toFloat() else 0f
-            view.animate().scaleX(if (focused) 1.02f else 1f)
-                .scaleY(if (focused) 1.02f else 1f)
-                .setDuration(110)
-                .start()
+            CleanTVTheme.animateFocusScale(view, focused, focusScale = 1.02f, durationMs = 110L)
         }
         CleanTVTheme.wireConfirmAction(card, action)
         root.addView(card)
@@ -480,6 +514,11 @@ class CleanTVSettingsActivity : Activity() {
             return true
         }
         return super.onKeyDown(keyCode, event)
+    }
+
+    override fun finish() {
+        super.finish()
+        CleanTVTheme.applyPanelTransition(this)
     }
 
     private fun dp(value: Int): Int = CleanTVTheme.dp(this, value)

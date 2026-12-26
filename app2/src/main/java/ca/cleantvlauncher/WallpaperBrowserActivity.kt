@@ -63,14 +63,7 @@ class WallpaperBrowserActivity : Activity() {
             clipChildren = false
             clipToPadding = false
         }
-        val scroll = ScrollView(this).apply {
-            isFillViewport = true
-            isFocusable = false
-            isFocusableInTouchMode = false
-            descendantFocusability = android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS
-            clipChildren = false
-            clipToPadding = false
-            isVerticalScrollBarEnabled = false
+        val scroll = TopFadeScrollView(this, Color.rgb(11, 14, 20)).apply {
             addView(list)
         }
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
