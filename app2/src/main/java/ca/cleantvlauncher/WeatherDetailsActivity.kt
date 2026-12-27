@@ -3,15 +3,11 @@ package ca.cleantvlauncher
 import android.app.Activity
 import android.graphics.Color
 import android.graphics.Typeface
-import android.os.Build
 import android.os.Bundle
-import android.text.Html
 import android.view.Gravity
 import android.view.KeyEvent
-import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import java.net.HttpURLConnection
 import java.net.URL
@@ -108,47 +104,79 @@ class WeatherDetailsActivity : Activity() {
         loadWeatherDetails()
     }
 
-    @Suppress("DEPRECATION")
-    private fun htmlToText(html: String): String =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            Html.fromHtml(html, Html.FROM_HTML_MODE_LEGACY).toString()
-        } else {
-            Html.fromHtml(html).toString()
-        }
-
     private fun loadWeatherDetails() {
         if (!loading.compareAndSet(false, true)) return
         status.text = "Refreshing latest conditions…"
         Thread {
             try {
-                val page = fetchText("https://weather.gc.ca/en/location/index.html?coords=44.597,-75.686")
-                val hourlyHtml = fetchRaw("https://weather.gc.ca/en/forecast/hourly/index.html?coords=44.597,-75.686")
-                val current = Regex("Temperature\\s*:\\s*([+-]?\\d+(?:\\.\\d+)?)\\s*°\\s*C", RegexOption.IGNORE_CASE)
-                    .find(page)?.groupValues?.get(1) ?: "--"
-                val humidity = Regex("Humidity\\s*:\\s*(\\d+)%", RegexOption.IGNORE_CASE).find(page)?.groupValues?.get(1) ?: "--"
-                val dew = Regex("Dew point:\\s*([+-]?\\d+(?:\\.\\d+)?)°", RegexOption.IGNORE_CASE).find(page)?.groupValues?.get(1) ?: "--"
-                val wind = Regex("Wind:\\s*([A-Z]{1,3}\\s*\\([^)]*\\)\\s*\\d+(?:\\s*gusts\\s*\\d+)?\\s*km/h)", RegexOption.IGNORE_CASE)
-                    .find(page)?.groupValues?.get(1)?.replace(Regex("\\s+"), " ") ?: "Unavailable"
-                val forecast = page.substringAfter("Detailed Forecast", "")
-                val dayPattern = Regex("(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\\s*\\([^)]*\\),?\\s*\\d{1,2}\\s+[A-Za-z]+\\s+([+-]?\\d+)°C\\s+([^\\n]+)", RegexOption.IGNORE_CASE)
-                val days = dayPattern.findAll(forecast).take(5).map { it.groupValues[1] to it.groupValues[2].trim() }.toList()
-                val hourlyRows = parseHourlyRows(hourlyHtml).take(8)
+                val mainHtml = fetchRaw("https://weather.gc.ca/en/location/index.html?coords=44.597,-75.686")
+                val hourlyHtml = runCatching {
+                    fetchRaw("https://weather.gc.ca/en/forecast/hourly/index.html?coords=44.597,-75.686")
+                }.getOrNull()
+                val report = EcccWeatherParser.parseLocationPage(mainHtml, hourlyHtml)
+                if (report.current.headlineTempC != null || report.days.isNotEmpty()) {
+                    val summary = EcccWeatherParser.toHomeSummary(report)
+                    WeatherCache.save(
+                        this,
+                        CachedWeather(
+                            icon = summary.icon,
+                            temperature = summary.temperature,
+                            condition = summary.condition,
+                            highLow = summary.highLow,
+                            savedAt = System.currentTimeMillis()
+                        )
+                    )
+                }
+
                 runOnUiThread {
                     loading.set(false)
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     content.removeAllViews()
                     status.text = "Updated " + SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date())
+
+                    if (report.alerts.isNotEmpty()) {
+                        addSection("WEATHER ALERTS")
+                        report.alerts.forEach { alert -> addMetric(alert.title, alert.summary) }
+                    }
+
                     addSection("CURRENT CONDITIONS")
-                    addMetric("Temperature", "$current°C")
-                    addMetric("Humidity", "$humidity%")
-                    addMetric("Dew point", "$dew°C")
-                    addMetric("Wind", wind)
+                    val fallbackCond = report.days.firstOrNull()?.let { it.dayCondition ?: it.nightCondition }
+                        ?: report.hourly.firstOrNull()?.condition
+                    val condDisplay = report.current.observedCondition
+                        ?: fallbackCond?.let { "Not observed ($it expected)" }
+                        ?: "Not observed"
+                    addMetric("Condition", condDisplay)
+                    addMetric("Temperature", report.current.temperatureC?.let { formatTempValue(it) + "°C" } ?: "--")
+                    addMetric("Humidity", report.current.humidityPercent?.let { "$it%" } ?: "--")
+                    addMetric("Dew point", report.current.dewPointC?.let { "$it°C" } ?: "--")
+                    addMetric("Wind", report.current.wind ?: "Unavailable")
+                    report.current.pressure?.let { p ->
+                        val pressureLine = listOfNotNull(p, report.current.tendency).joinToString("  ·  ")
+                        addMetric("Pressure", pressureLine)
+                    }
+
+                    addSection("7-DAY OUTLOOK")
+                    if (report.days.isEmpty()) {
+                        addMetric("Forecast", "Not available right now")
+                    } else {
+                        report.days.forEach { day -> addMetric(day.label.uppercase(Locale.getDefault()), formatDailySummary(day)) }
+                    }
+
                     addSection("HOURLY FORECAST")
-                    if (hourlyRows.isEmpty()) addMetric("Hourly data", "Not available right now")
-                    hourlyRows.forEach { item -> addMetric(item[0], item[1] + "  " + item[2] + "  ·  " + item[3] + " rain  ·  " + item[4] + " km/h") }
-                    addSection("5-DAY OUTLOOK")
-                    if (days.isEmpty()) addMetric("Forecast", "Not available right now")
-                    days.forEachIndexed { index, item -> addMetric("DAY " + (index + 1), item.first + "°  ·  " + item.second) }
+                    val hourlyRows = report.hourly.take(8)
+                    if (hourlyRows.isEmpty()) {
+                        addMetric("Hourly data", "Not available right now")
+                    } else {
+                        hourlyRows.forEach { row ->
+                            val line = listOfNotNull(
+                                "${row.tempC}  ${row.condition}",
+                                row.precipPercent.takeIf { it != "--" }?.let { "$it precip" },
+                                row.wind.takeIf { it != "Unavailable" }
+                            ).joinToString("  ·  ")
+                            addMetric(row.time, line)
+                        }
+                    }
+
                     if (currentFocus == null) {
                         content.post { (content.getChildAt(1) ?: refreshCard).requestFocus() }
                     }
@@ -179,17 +207,30 @@ class WeatherDetailsActivity : Activity() {
         }.start()
     }
 
-    private fun parseHourlyRows(html: String): List<List<String>> {
-        val rows = Regex("(?is)<tr\\b[^>]*>(.*?)</tr>").findAll(html)
-        return rows.mapNotNull { row ->
-            val cells = Regex("(?is)<t[dh]\\b[^>]*>(.*?)</t[dh]>").findAll(row.groupValues[1])
-                .map { cell ->
-                    htmlToText(cell.groupValues[1])
-                        .replace('\u00A0', ' ').replace(Regex("\\s+"), " ").trim()
-                }.toList()
-            if (cells.size < 6 || !Regex("\\d{2}:\\d{2}").matches(cells[0])) null
-            else listOf(cells[0], cells[1] + "°", cells[2], cells[3] + "%", cells[5])
-        }.toList()
+    private fun formatTempValue(value: Double): String =
+        if (value % 1.0 == 0.0) value.toInt().toString() else value.toString()
+
+    private fun formatDailySummary(day: EcccDailyForecastPeriod): String {
+        if (day.label.equals("Tonight", ignoreCase = true)) {
+            val lowPart = day.lowC?.let { "Low ${it}°C" }
+            val bodyPart = day.nightDetail?.takeIf { it.isNotBlank() } ?: day.nightCondition
+            val popPart = day.nightPrecipPercent?.let { "($it precip)" }
+            return listOfNotNull(lowPart, listOfNotNull(bodyPart, popPart).joinToString(" ").takeIf { it.isNotBlank() })
+                .joinToString("  ·  ")
+                .ifBlank { "Forecast unavailable" }
+        }
+        val temps = listOfNotNull(
+            day.highC?.let { "High ${it}°" },
+            day.lowC?.let { "Low ${it}°" }
+        ).joinToString(" / ")
+        val dayPop = day.dayPrecipPercent?.let { " ($it precip)" }.orEmpty()
+        val dayText = (day.dayCondition ?: day.dayDetail)?.let { it + dayPop }
+        val firstLine = listOfNotNull(temps.takeIf { it.isNotBlank() }, dayText).joinToString("  ·  ")
+        val nightPop = day.nightPrecipPercent?.let { " ($it precip)" }.orEmpty()
+        val nightLine = day.nightCondition?.let { "Night: $it$nightPop" }
+        return listOfNotNull(firstLine.takeIf { it.isNotBlank() }, nightLine)
+            .joinToString("\n")
+            .ifBlank { day.dayDetail ?: day.nightDetail ?: "Forecast unavailable" }
     }
 
     private fun fetchRaw(address: String): String {
@@ -202,21 +243,6 @@ class WeatherDetailsActivity : Activity() {
         }
         return try { connection.inputStream.bufferedReader().use { it.readText() } }
         finally { connection.disconnect() }
-    }
-
-    private fun fetchText(address: String): String {
-        val connection = (URL(address).openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = 12000
-            readTimeout = 12000
-            setRequestProperty("User-Agent", "CleanTVLauncher/2.1 (Android TV)")
-            setRequestProperty("Accept", "text/html")
-        }
-        return try {
-            htmlToText(connection.inputStream.bufferedReader().use { it.readText() })
-                .replace('\u00A0', ' ')
-                .replace(Regex("[ \\t]+"), " ")
-        } finally { connection.disconnect() }
     }
 
     private fun addSection(title: String) {
