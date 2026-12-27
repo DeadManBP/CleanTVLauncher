@@ -31,7 +31,6 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.MediaStore
-import android.text.Html
 import android.util.TypedValue
 import android.view.KeyEvent
 import android.view.LayoutInflater
@@ -478,6 +477,10 @@ class MainActivity : Activity() {
         loadDock(force = false)
         loadWallpaperIfNeeded()
         refreshNowPlaying()
+        WeatherCache.load(this)?.let { cached ->
+            val stale = System.currentTimeMillis() - cached.savedAt > 35 * 60 * 1000L
+            applyWeatherToViews(cached, stale = stale)
+        }
         restartIdleClock()
 
         lastRxBytes = TrafficStats.getTotalRxBytes()
@@ -636,13 +639,12 @@ class MainActivity : Activity() {
         else -> "$bytesPerSecond B/s"
     }
 
-    @Suppress("DEPRECATION")
-    private fun htmlToPlainText(html: String): String =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            Html.fromHtml(html, Html.FROM_HTML_MODE_LEGACY).toString()
-        } else {
-            Html.fromHtml(html).toString()
-        }
+    private fun applyWeatherToViews(weather: CachedWeather, stale: Boolean) {
+        weatherIcon.text = weather.icon
+        weatherTemp.text = weather.temperature
+        weatherCondition.text = weather.condition
+        weatherHighLow.text = if (stale) WeatherCache.staleLabel(weather.savedAt) else weather.highLow
+    }
 
     /** Fetch Brockville's current conditions and forecast from Environment and Climate Change Canada. */
     private fun loadWeather() {
@@ -661,62 +663,24 @@ class MainActivity : Activity() {
                     setRequestProperty("User-Agent", "CleanTVLauncher/2.1 (Android TV)")
                 }
                 val html = connection.inputStream.bufferedReader().use { it.readText() }
-                val pageText = htmlToPlainText(html)
-                    .replace('\u00A0', ' ')
-                    .replace(Regex("\\s+"), " ")
-
-                val temperature = Regex(
-                    "Temperature\\s*:\\s*([+-]?\\d+(?:\\.\\d+)?)\\s*°\\s*C",
-                    RegexOption.IGNORE_CASE
-                ).find(pageText)?.groupValues?.get(1)?.toDouble()?.toInt()
-                    ?: Regex(
-                        "Current Conditions Observed at:.*?([+-]?\\d+(?:\\.\\d+)?)\\s*°\\s*C",
-                        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
-                    ).find(pageText)?.groupValues?.get(1)?.toDouble()?.toInt()
-                    ?: throw IllegalStateException("ECCC current temperature not found in page text")
-
-                val forecastSection = pageText.substringAfter("Detailed Forecast", "")
-                val high = Regex("\\bHigh\\s+(\\d+)").find(forecastSection)
-                    ?.groupValues?.get(1)?.toInt()
-                val low = Regex("\\bLow\\s+(\\d+)").find(forecastSection)
-                    ?.groupValues?.get(1)?.toInt()
-
-                val todayCondition = Regex(
-                    "Today\\s*\\d+°C(?:\\s*\\(Celsius\\))?\\s*(.*?)(?:Tonight|\\bMon\\b|\\bTue\\b|\\bWed\\b|\\bThu\\b|\\bFri\\b|\\bSat\\b|\\bSun\\b)",
-                    RegexOption.IGNORE_CASE
-                ).find(forecastSection)?.groupValues?.get(1)
-                    ?.trim()?.takeIf { it.isNotBlank() }
-                    ?: "Environment Canada"
-
-                val condition = todayCondition
-                    .replace(Regex("\\s+"), " ")
-                    .take(34)
-                val icon = when {
-                    condition.contains("thunder", true) -> "⚡"
-                    condition.contains("snow", true) || condition.contains("flurr", true) -> "❄"
-                    condition.contains("rain", true) || condition.contains("shower", true) -> "☂"
-                    condition.contains("fog", true) -> "≋"
-                    condition.contains("sun", true) || condition.contains("clear", true) -> "☀"
-                    else -> "☁"
+                val report = EcccWeatherParser.parseLocationPage(html)
+                if (report.current.headlineTempC == null && report.days.isEmpty()) {
+                    throw IllegalStateException("ECCC weather data missing in response")
                 }
-
-                val highLow = if (high != null && low != null) {
-                    "H ${high}°   L ${low}°"
-                } else {
-                    "Brockville forecast"
-                }
+                val summary = EcccWeatherParser.toHomeSummary(report)
                 val now = System.currentTimeMillis()
                 lastWeatherSuccessAt = now
-                WeatherCache.save(
-                    this,
-                    CachedWeather(icon, "${temperature}°C", condition, highLow, now)
+                val fresh = CachedWeather(
+                    icon = summary.icon,
+                    temperature = summary.temperature,
+                    condition = summary.condition,
+                    highLow = summary.highLow,
+                    savedAt = now
                 )
+                WeatherCache.save(this, fresh)
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
-                    weatherIcon.text = icon
-                    weatherTemp.text = "${temperature}°C"
-                    weatherCondition.text = condition
-                    weatherHighLow.text = highLow
+                    applyWeatherToViews(fresh, stale = false)
                 }
             } catch (e: Exception) {
                 android.util.Log.e("CleanTVWeather", "ECCC weather refresh failed", e)
@@ -724,10 +688,7 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     if (cached != null) {
-                        weatherIcon.text = cached.icon
-                        weatherTemp.text = cached.temperature
-                        weatherCondition.text = cached.condition
-                        weatherHighLow.text = WeatherCache.staleLabel(cached.savedAt)
+                        applyWeatherToViews(cached, stale = true)
                     } else {
                         weatherIcon.text = "☁"
                         weatherTemp.text = "--°"
