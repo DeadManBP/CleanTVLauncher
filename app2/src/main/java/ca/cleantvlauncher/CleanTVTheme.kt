@@ -233,11 +233,67 @@ object CleanTVTheme {
         }
     }
 
-    fun floatingControlSheetDrawable(context: Context): GradientDrawable = GradientDrawable().apply {
+    fun floatingControlSheetDrawable(context: Context): GradientDrawable =
+        floatingPanelDrawable(context, radiusDp = 20, alphaPercent = 93)
+
+    fun floatingPanelDrawable(
+        context: Context,
+        radiusDp: Int = 20,
+        alphaPercent: Int = 93
+    ): GradientDrawable = GradientDrawable().apply {
         shape = GradientDrawable.RECTANGLE
-        cornerRadius = dp(context, 20).toFloat()
-        setColor(Color.argb(236, 14, 16, 22))
+        cornerRadius = dp(context, radiusDp).toFloat()
+        val alpha = (alphaPercent.coerceIn(78, 99) * 255) / 100
+        setColor(Color.argb(alpha, 14, 16, 22))
         setStroke(dp(context, 1), Color.argb(82, 220, 228, 242))
+    }
+
+    fun floatingGridTileDrawable(
+        context: Context,
+        focused: Boolean,
+        radiusDp: Int = 14,
+        accentOverride: Int? = null
+    ): android.graphics.drawable.Drawable {
+        val radiusPx = dp(context, radiusDp).toFloat()
+        val accent = accentOverride ?: accentColor(context)
+        return GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = radiusPx
+            setColor(
+                if (focused) ArtworkColorSampler.withAlpha(accent, 88)
+                else Color.TRANSPARENT
+            )
+            if (focused) {
+                setStroke(dp(context, 2), accent)
+            } else {
+                setStroke(dp(context, 1), Color.argb(24, 255, 255, 255))
+            }
+        }
+    }
+
+    fun floatingSubtleChipDrawable(
+        context: Context,
+        focused: Boolean,
+        selected: Boolean
+    ): android.graphics.drawable.Drawable {
+        val radiusPx = dp(context, 13).toFloat()
+        val accent = accentColor(context)
+        return GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = radiusPx
+            setColor(
+                when {
+                    focused -> ArtworkColorSampler.withAlpha(accent, 110)
+                    selected -> Color.argb(46, 255, 255, 255)
+                    else -> Color.TRANSPARENT
+                }
+            )
+            if (focused) {
+                setStroke(dp(context, 2), accent)
+            } else if (selected) {
+                setStroke(dp(context, 1), Color.argb(95, 255, 255, 255))
+            }
+        }
     }
 
     fun cardDrawable(

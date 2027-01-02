@@ -444,15 +444,26 @@ class MainActivity : Activity() {
         clockHandler.post(weatherTick)
     }
 
-    private fun openWeatherDetails() {
+    private fun openWeatherDetails(debounce: Boolean = true) {
         val now = SystemClock.uptimeMillis()
-        if (now - lastLaunchAt >= 450L) {
-            lastLaunchAt = now
-            try {
-                startActivity(Intent(this@MainActivity, WeatherDetailsActivity::class.java))
-            } catch (_: Exception) {
-                // Keep home alive if weather activity cannot open.
-            }
+        val weatherKey = "ca.cleantvlauncher.weather"
+        if (!HomeNavigationPolicy.shouldAllowAction(
+                lastLaunchPkg,
+                lastLaunchAt,
+                weatherKey,
+                now,
+                minIntervalMs = 450L,
+                forceAllow = !debounce
+            )
+        ) {
+            return
+        }
+        lastLaunchAt = now
+        lastLaunchPkg = weatherKey
+        try {
+            startActivity(Intent(this@MainActivity, WeatherDetailsActivity::class.java))
+        } catch (_: Exception) {
+            // Keep home alive if weather activity cannot open.
         }
     }
 
@@ -484,11 +495,13 @@ class MainActivity : Activity() {
     /** Single launch path, with a 500 ms guard against double-firing. */
     private fun launchApp(app: AppEntry) {
         val now = SystemClock.uptimeMillis()
-        if (app.packageName == lastLaunchPkg && now - lastLaunchAt < 500) return
+        if (!HomeNavigationPolicy.shouldAllowAction(lastLaunchPkg, lastLaunchAt, app.packageName, now, minIntervalMs = 500L)) {
+            return
+        }
         lastLaunchAt = now
         lastLaunchPkg = app.packageName
         if (app.packageName == "ca.cleantvlauncher.weather") {
-            openWeatherDetails()
+            openWeatherDetails(debounce = false)
             return
         }
         try {

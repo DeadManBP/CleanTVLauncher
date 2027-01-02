@@ -230,6 +230,41 @@ class LauncherLogicTest {
         assertTrue(tvSub.contains("Live TV"))
     }
 
+    @Test
+    fun `launch debounce allows forwarded dock weather clicks and blocks duplicate rapid confirms`() {
+        val weatherPkg = "ca.cleantvlauncher.weather"
+        assertTrue(
+            HomeNavigationPolicy.shouldAllowAction(
+                lastKey = "com.spotify.tv.android",
+                lastAtMs = 1_000L,
+                targetKey = weatherPkg,
+                nowMs = 1_050L,
+                minIntervalMs = 500L
+            )
+        )
+        // Same timestamp handed off from launchApp to openWeatherDetails(debounce = false)
+        assertTrue(
+            HomeNavigationPolicy.shouldAllowAction(
+                lastKey = weatherPkg,
+                lastAtMs = 1_050L,
+                targetKey = weatherPkg,
+                nowMs = 1_050L,
+                minIntervalMs = 450L,
+                forceAllow = true
+            )
+        )
+        // Rapid duplicate press on Weather tile is debounced cleanly
+        assertFalse(
+            HomeNavigationPolicy.shouldAllowAction(
+                lastKey = weatherPkg,
+                lastAtMs = 1_050L,
+                targetKey = weatherPkg,
+                nowMs = 1_200L,
+                minIntervalMs = 500L
+            )
+        )
+    }
+
     private fun fakePrefs(): SharedPreferences {
         val data = HashMap<String, Any?>()
         val editor = Proxy.newProxyInstance(

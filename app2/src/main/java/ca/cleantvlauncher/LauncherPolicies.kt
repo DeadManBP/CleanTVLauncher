@@ -204,6 +204,18 @@ object HomeNavigationPolicy {
                 (if (isPinned) "PINNED UTILITY" else "UTILITY") to "TV Tool & System"
         }
     }
+
+    fun shouldAllowAction(
+        lastKey: String,
+        lastAtMs: Long,
+        targetKey: String,
+        nowMs: Long,
+        minIntervalMs: Long = 450L,
+        forceAllow: Boolean = false
+    ): Boolean {
+        if (forceAllow) return true
+        return targetKey != lastKey || (nowMs - lastAtMs) >= minIntervalMs
+    }
 }
 
 

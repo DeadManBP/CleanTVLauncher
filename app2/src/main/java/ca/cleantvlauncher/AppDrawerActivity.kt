@@ -9,7 +9,6 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
-import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -24,15 +23,17 @@ import android.widget.LinearLayout
 import android.widget.TextView
 
 /**
- * CleanTV App Drawer 2.0.
- * Category filters, favourites, recent launches, DPAD-first grid, and Menu / long-press
- * app quick actions.
+ * CleanTV 3.0 App Drawer styled to match the floating Control Center glass aesthetic.
  */
 class AppDrawerActivity : Activity() {
 
     private enum class Filter(val title: String) {
-        ALL("ALL"), FAVOURITES("FAVOURITES"), RECENT("RECENT"),
-        MEDIA("MEDIA"), GAMES("GAMES"), TOOLS("TOOLS")
+        ALL("All"),
+        FAVOURITES("Favourites"),
+        RECENT("Recent"),
+        MEDIA("Media"),
+        GAMES("Games"),
+        TOOLS("Tools")
     }
 
     private var activeFilter = Filter.ALL
@@ -40,12 +41,13 @@ class AppDrawerActivity : Activity() {
     private var lastLaunchPkg = ""
     private var lastFocusedPkg: String? = null
     private lateinit var allApps: List<AppEntry>
+    private lateinit var scrim: View
+    private lateinit var drawerPanel: View
     private lateinit var container: LinearLayout
     private lateinit var title: TextView
     private lateinit var subtitle: TextView
-    private lateinit var kicker: TextView
+    private lateinit var filterScroll: View
     private lateinit var filterRow: LinearLayout
-    private lateinit var drawerPanel: View
     private val mainHandler = Handler(Looper.getMainLooper())
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -54,12 +56,15 @@ class AppDrawerActivity : Activity() {
         window.setBackgroundDrawableResource(android.R.color.transparent)
         setContentView(R.layout.activity_drawer)
 
+        scrim = findViewById(R.id.drawer_scrim)
         drawerPanel = findViewById(R.id.drawer_panel)
         container = findViewById(R.id.drawer_container)
         title = findViewById(R.id.drawer_title)
         subtitle = findViewById(R.id.drawer_subtitle)
-        kicker = findViewById(R.id.drawer_kicker)
+        filterScroll = findViewById(R.id.drawer_filter_scroll)
         filterRow = findViewById(R.id.drawer_filters)
+
+        scrim.setOnClickListener { finish() }
 
         applyDrawerTheme()
         CleanTVTheme.applyPanelTransition(this)
@@ -83,15 +88,21 @@ class AppDrawerActivity : Activity() {
 
     private fun applyDrawerTheme() {
         val prefs = getSharedPreferences(CleanTVTheme.PREFS_NAME, MODE_PRIVATE)
-        window.setDimAmount(prefs.getFloat("drawer_dim_amount", 0.48f).coerceIn(0.25f, 0.85f))
-        val panelAlpha = prefs.getInt("drawer_panel_alpha", 92)
-        drawerPanel.background = CleanTVTheme.overlaySheetDrawable(this, leftCornerDp = 24, alphaPercent = panelAlpha)
+        window.setDimAmount(prefs.getFloat("drawer_dim_amount", 0.36f).coerceIn(0.24f, 0.85f))
+        val panelAlpha = prefs.getInt("drawer_panel_alpha", 93)
+        drawerPanel.background = CleanTVTheme.floatingPanelDrawable(this, radiusDp = 22, alphaPercent = panelAlpha)
+        drawerPanel.elevation = dp(18).toFloat()
+
+        val panelWidth = minOf(dp(836), (resources.displayMetrics.widthPixels * 0.86f).toInt())
+        val panelHeight = minOf(dp(470), (resources.displayMetrics.heightPixels * 0.86f).toInt())
         drawerPanel.layoutParams = FrameLayout.LayoutParams(
-            (resources.displayMetrics.widthPixels * 0.86f).toInt(),
-            FrameLayout.LayoutParams.MATCH_PARENT,
-            Gravity.END
+            panelWidth,
+            panelHeight,
+            Gravity.CENTER
         )
-        kicker.visibility = View.GONE
+
+        filterScroll.background = CleanTVTheme.navCapsuleDrawable(this, radiusDp = 15)
+        subtitle.background = CleanTVTheme.badgeDrawable(this, active = false, radiusDp = 7)
     }
 
     private fun buildFilters() {
@@ -102,29 +113,38 @@ class AppDrawerActivity : Activity() {
                 text = filter.title
                 textSize = 12f
                 typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
-                letterSpacing = 0.06f
                 gravity = Gravity.CENTER
                 setTextColor(if (selected) Color.WHITE else CleanTVTheme.textSecondary)
-                setPadding(dp(18), dp(9), dp(18), dp(9))
+                setPadding(dp(14), dp(4), dp(14), dp(4))
                 isFocusable = true
                 isFocusableInTouchMode = true
+                isClickable = true
+                maxLines = 1
+                isSingleLine = true
                 contentDescription = "Show ${filter.title.lowercase()} apps"
-                background = CleanTVTheme.chipDrawable(this@AppDrawerActivity, focused = false, selected = selected)
+                background = CleanTVTheme.floatingSubtleChipDrawable(
+                    this@AppDrawerActivity,
+                    focused = false,
+                    selected = selected
+                )
                 CleanTVTheme.wireConfirmAction(this) { selectFilter(filter) }
                 onFocusChangeListener = View.OnFocusChangeListener { view, focused ->
-                    CleanTVTheme.animateFocusScale(view, focused, focusScale = 1.06f, durationMs = 110L)
-                    view.background = CleanTVTheme.chipDrawable(
+                    CleanTVTheme.animateFocusScale(view, focused, focusScale = 1.04f, durationMs = 110L)
+                    val isCurrent = filter == activeFilter
+                    view.background = CleanTVTheme.floatingSubtleChipDrawable(
                         this@AppDrawerActivity,
                         focused = focused,
-                        selected = filter == activeFilter
+                        selected = isCurrent
                     )
-                    setTextColor(if (focused || filter == activeFilter) Color.WHITE else CleanTVTheme.textSecondary)
+                    setTextColor(if (focused || isCurrent) Color.WHITE else CleanTVTheme.textSecondary)
                 }
             }
             val params = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, dp(40)
-            )
-            params.marginEnd = dp(9)
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.MATCH_PARENT
+            ).apply {
+                marginEnd = dp(4)
+            }
             filterRow.addView(chip, params)
         }
     }
@@ -176,13 +196,15 @@ class AppDrawerActivity : Activity() {
             Filter.GAMES -> "Games"
             Filter.TOOLS -> "Tools"
         }
-        subtitle.text = "${filtered.size} apps"
+        subtitle.text = "${filtered.size} ${if (filtered.size == 1) "APP" else "APPS"}"
+
         if (entries.isEmpty()) {
             val empty = TextView(this).apply {
                 text = if (activeFilter == Filter.RECENT) "Apps you launch will appear here."
                 else "No apps in this category."
                 setTextColor(CleanTVTheme.textSecondary)
-                textSize = 18f
+                textSize = 15f
+                typeface = Typeface.create("sans-serif-condensed", Typeface.NORMAL)
                 gravity = Gravity.CENTER
                 setPadding(dp(24), dp(42), dp(24), dp(42))
             }
@@ -207,21 +229,18 @@ class AppDrawerActivity : Activity() {
                 val isUtility = app.packageName == "ca.cleantvlauncher.favourites"
                 val tile = LayoutInflater.from(this)
                     .inflate(R.layout.item_drawer_app, rowLayout, false)
-                tile.background = CleanTVTheme.cardDrawable(this, focused = false, radiusDp = 14)
+                tile.background = CleanTVTheme.floatingGridTileDrawable(this, focused = false, radiusDp = 14)
                 CleanTVTheme.attachOutlineClip(tile, radiusDp = 14)
 
                 val iconView = tile.findViewById<ImageView>(R.id.drawer_app_banner)
                 CleanTVTheme.attachOutlineClip(iconView, radiusDp = 16)
                 val iconDrawable = if (app.hasCustomIcon) app.icon else createFallbackIcon(app.label)
-                iconView.background = if (isUtility) {
-                    GradientDrawable().apply {
-                        shape = GradientDrawable.RECTANGLE
-                        cornerRadius = dp(16).toFloat()
-                        setColor(Color.rgb(44, 38, 28))
-                        setStroke(dp(1), Color.argb(140, 255, 211, 77))
-                    }
+                if (isUtility) {
+                    iconView.background = CleanTVTheme.badgeDrawable(this, active = true, radiusDp = 16)
+                    iconView.setColorFilter(Color.WHITE)
                 } else {
-                    CleanTVArtwork.tintedIconCardDrawable(
+                    iconView.clearColorFilter()
+                    iconView.background = CleanTVArtwork.tintedIconCardDrawable(
                         this,
                         app.packageName,
                         iconDrawable,
@@ -231,10 +250,10 @@ class AppDrawerActivity : Activity() {
                 }
                 iconView.setImageDrawable(iconDrawable)
 
-                tile.findViewById<TextView>(R.id.drawer_app_label).apply {
+                val labelView = tile.findViewById<TextView>(R.id.drawer_app_label).apply {
                     text = app.label
                     typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
-                    setTextColor(if (isUtility) Color.rgb(255, 224, 130) else Color.WHITE)
+                    setTextColor(if (isUtility) Color.WHITE else Color.rgb(218, 226, 238))
                 }
                 tile.contentDescription = app.label
                 tile.tag = app
@@ -242,11 +261,12 @@ class AppDrawerActivity : Activity() {
                 tile.isFocusableInTouchMode = true
                 val params = LinearLayout.LayoutParams(
                     0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
-                )
-                params.marginStart = dp(6)
-                params.marginEnd = dp(6)
-                params.topMargin = dp(6)
-                params.bottomMargin = dp(6)
+                ).apply {
+                    marginStart = dp(5)
+                    marginEnd = dp(5)
+                    topMargin = dp(4)
+                    bottomMargin = dp(4)
+                }
                 tile.layoutParams = params
 
                 tile.setOnClickListener { launchApp(app) }
@@ -284,16 +304,19 @@ class AppDrawerActivity : Activity() {
                     if (!focused) {
                         view.isPressed = false
                     }
-                    CleanTVTheme.animateFocusScale(view, focused, focusScale = 1.06f, durationMs = 125L)
-                    view.elevation = if (focused) dp(7).toFloat() else 0f
+                    CleanTVTheme.animateFocusScale(view, focused, focusScale = 1.05f, durationMs = 120L)
+                    view.elevation = if (focused) dp(6).toFloat() else 0f
                     val focusAccent = if (focused && !isUtility && CleanTVTheme.isDynamicGlowEnabled(this)) {
                         CleanTVArtwork.accentForApp(app.packageName, iconDrawable, CleanTVTheme.accentColor(this))
                     } else null
-                    view.background = CleanTVTheme.cardDrawable(
+                    view.background = CleanTVTheme.floatingGridTileDrawable(
                         this,
                         focused = focused,
                         radiusDp = 14,
                         accentOverride = focusAccent
+                    )
+                    labelView.setTextColor(
+                        if (focused || isUtility) Color.WHITE else Color.rgb(218, 226, 238)
                     )
                     if (focused) lastFocusedPkg = app.packageName
                 }
@@ -309,8 +332,8 @@ class AppDrawerActivity : Activity() {
                 rowLayout.addView(
                     View(this),
                     LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                        marginStart = dp(6)
-                        marginEnd = dp(6)
+                        marginStart = dp(5)
+                        marginEnd = dp(5)
                     }
                 )
             }
