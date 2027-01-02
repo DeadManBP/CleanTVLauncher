@@ -11,7 +11,6 @@ import android.provider.Settings
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
-import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -19,7 +18,7 @@ import android.widget.TextView
 import java.io.File
 import java.util.Locale
 
-/** CleanTV settings with structured gunmetal glass rows, live status badges, and focus preservation. */
+/** Minimalist tvOS-style CleanTV settings sheet with live status pills and clean focus preservation. */
 class CleanTVSettingsActivity : Activity() {
 
     private val prefs by lazy { getSharedPreferences(CleanTVTheme.PREFS_NAME, MODE_PRIVATE) }
@@ -31,7 +30,7 @@ class CleanTVSettingsActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-        window.setDimAmount(0.58f)
+        window.setDimAmount(0.46f)
         window.setBackgroundDrawableResource(android.R.color.transparent)
 
         root = LinearLayout(this).apply {
@@ -40,7 +39,7 @@ class CleanTVSettingsActivity : Activity() {
             clipChildren = false
             clipToPadding = false
             isClickable = true
-            setPadding(dp(38), dp(26), dp(38), dp(32))
+            setPadding(dp(30), dp(24), dp(30), dp(28))
             isFocusable = false
         }
 
@@ -55,14 +54,14 @@ class CleanTVSettingsActivity : Activity() {
             isClickable = true
             setOnClickListener { finish() }
         }
-        val panelWidth = minOf(dp(820), (resources.displayMetrics.widthPixels * 0.58f).toInt())
+        val panelWidth = minOf(dp(560), (resources.displayMetrics.widthPixels * 0.48f).toInt())
         scrim.addView(
             scroll,
             FrameLayout.LayoutParams(panelWidth, FrameLayout.LayoutParams.MATCH_PARENT, Gravity.END)
         )
         setContentView(scrim)
         CleanTVTheme.applyPanelTransition(this)
-        renderSettings(focusTag = "choose-wallpaper")
+        renderSettings(focusTag = "home-layout")
     }
 
     override fun onResume() {
@@ -85,156 +84,169 @@ class CleanTVSettingsActivity : Activity() {
     }
 
     private fun renderSettings(focusTag: String?) {
-        scroll.background = CleanTVTheme.overlaySheetDrawable(this, leftCornerDp = 24, alphaPercent = 96)
+        scroll.background = CleanTVTheme.overlaySheetDrawable(this, leftCornerDp = 24, alphaPercent = 94)
         root.removeAllViews()
 
         root.addView(TextView(this).apply {
-            text = "CLEANTV  /  CONTROL CENTER"
-            textSize = 11f
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            letterSpacing = 0.18f
-            setTextColor(CleanTVTheme.accentColor(this@CleanTVSettingsActivity))
-            setPadding(0, 0, 0, dp(4))
-        })
-        root.addView(TextView(this).apply {
             text = "Settings"
-            textSize = 34f
+            textSize = 30f
             typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
             setTextColor(Color.WHITE)
-            setPadding(0, 0, 0, dp(3))
-        })
-        root.addView(TextView(this).apply {
-            text = "Make the screen yours. No clutter. No nonsense."
-            textSize = 14f
-            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-            setTextColor(CleanTVTheme.textSecondary)
-            setPadding(0, 0, 0, dp(16))
+            setPadding(0, 0, 0, dp(6))
         })
 
-        addSection("01  /  WALLPAPER", "Background image and display behaviour")
-        val wallpaperMode = prefs.getString("wallpaper_scale_mode", "fill") ?: "fill"
-        addRow("choose-wallpaper", "Choose wallpaper", "Browse images stored on your TV") { chooseWallpaper() }
-        addRow("mode-fill", "Fill / crop", "Use the image to fill the screen", badge = if (wallpaperMode == "fill") "ACTIVE" else null, active = wallpaperMode == "fill") { setWallpaperMode("fill", "mode-fill") }
-        addRow("mode-fit", "Fit entire image", "Show the complete image, with possible borders", badge = if (wallpaperMode == "fit") "ACTIVE" else null, active = wallpaperMode == "fit") { setWallpaperMode("fit", "mode-fit") }
-        addRow("mode-stretch", "Stretch", "Stretch the image to the screen edges", badge = if (wallpaperMode == "stretch") "ACTIVE" else null, active = wallpaperMode == "stretch") { setWallpaperMode("stretch", "mode-stretch") }
-        addRow("mode-center", "Center original size", "Keep the image at its original pixel size", badge = if (wallpaperMode == "center") "ACTIVE" else null, active = wallpaperMode == "center") { setWallpaperMode("center", "mode-center") }
+        addSection("LAYOUT")
+        val layoutMode = CleanTVTheme.homeLayoutMode(this)
+        val stripMode = CleanTVTheme.quickStripMode(this)
+        val heroStyle = CleanTVTheme.heroStyle(this)
+        val showBrand = CleanTVTheme.isBrandLogoVisible(this)
+        val showNetwork = CleanTVTheme.isNetworkPillVisible(this)
+        val dockPosition = prefs.getString("dock_position", "standard") ?: "standard"
 
-        val brightnessLevels = listOf(0.8f, 0.9f, 1.0f, 1.1f, 1.2f)
-        val brightness = prefs.getFloat("wallpaper_brightness", 1.0f)
         addRow(
-            "wallpaper-brightness",
-            "Wallpaper brightness",
-            "Cycle darker, normal and brighter image levels",
-            badge = "${(brightness * 100).toInt()}%"
+            "home-layout",
+            "Home layout",
+            description = if (layoutMode == HomeLayoutMode.BOTTOM_BAR) {
+                "Open wallpaper with bottom pill navigation"
+            } else {
+                "Left navigation rail with bottom cards"
+            },
+            badge = layoutMode.badgeLabel,
+            active = true
         ) {
-            val current = prefs.getFloat("wallpaper_brightness", 1.0f)
-            val index = brightnessLevels.indexOf(current).coerceAtLeast(0)
-            prefs.edit().putFloat("wallpaper_brightness", brightnessLevels[(index + 1) % brightnessLevels.size]).apply()
+            val next = if (CleanTVTheme.homeLayoutMode(this) == HomeLayoutMode.BOTTOM_BAR) {
+                HomeLayoutMode.SIDE_RAIL
+            } else {
+                HomeLayoutMode.BOTTOM_BAR
+            }
+            prefs.edit().putString(CleanTVTheme.KEY_HOME_LAYOUT, next.prefValue).apply()
+            refreshSettings("home-layout")
+        }
+
+        addRow(
+            "quick-strip",
+            "Recent & Favourites strip",
+            badge = stripMode.badgeLabel,
+            active = stripMode.shouldShow(layoutMode)
+        ) {
+            val next = when (CleanTVTheme.quickStripMode(this)) {
+                QuickStripMode.AUTO -> QuickStripMode.ON
+                QuickStripMode.ON -> QuickStripMode.OFF
+                QuickStripMode.OFF -> QuickStripMode.AUTO
+            }
+            prefs.edit().putString(CleanTVTheme.KEY_QUICK_STRIP, next.prefValue).apply()
+            refreshSettings("quick-strip")
+        }
+
+        addRow(
+            "hero-style",
+            "Featured hero",
+            badge = heroStyle.badgeLabel,
+            active = heroStyle != HeroStyle.HIDDEN
+        ) {
+            val next = when (CleanTVTheme.heroStyle(this)) {
+                HeroStyle.EDITORIAL -> HeroStyle.COMPACT_CARD
+                HeroStyle.COMPACT_CARD -> HeroStyle.HIDDEN
+                HeroStyle.HIDDEN -> HeroStyle.EDITORIAL
+            }
+            prefs.edit()
+                .putString(CleanTVTheme.KEY_HERO_STYLE, next.prefValue)
+                .putBoolean("hero_visible", next != HeroStyle.HIDDEN)
+                .apply()
+            refreshSettings("hero-style")
+        }
+
+        if (heroStyle == HeroStyle.COMPACT_CARD) {
+            val heroSize = prefs.getString("hero_size", "standard") ?: "standard"
+            addRow("hero-size", "Hero card size", badge = heroSize.uppercase(Locale.getDefault())) {
+                val next = when (prefs.getString("hero_size", "standard")) {
+                    "compact" -> "standard"
+                    "standard" -> "large"
+                    else -> "compact"
+                }
+                prefs.edit().putString("hero_size", next).apply()
+                refreshSettings("hero-size")
+            }
+        }
+
+        addRow(
+            "brand-logo",
+            "CleanTV header mark",
+            badge = if (showBrand) "ON" else "OFF",
+            active = showBrand
+        ) {
+            prefs.edit().putBoolean(CleanTVTheme.KEY_SHOW_BRAND_LOGO, !CleanTVTheme.isBrandLogoVisible(this)).apply()
+            refreshSettings("brand-logo")
+        }
+
+        addRow(
+            "network-pill",
+            "Wi-Fi status pill",
+            badge = if (showNetwork) "ON" else "OFF",
+            active = showNetwork
+        ) {
+            prefs.edit().putBoolean(CleanTVTheme.KEY_SHOW_NETWORK_PILL, !CleanTVTheme.isNetworkPillVisible(this)).apply()
+            refreshSettings("network-pill")
+        }
+
+        addRow("dock-position", "Dock height", badge = dockPosition.uppercase(Locale.getDefault())) {
+            val next = when (prefs.getString("dock_position", "standard")) {
+                "high" -> "standard"
+                "standard" -> "low"
+                else -> "high"
+            }
+            prefs.edit().putString("dock_position", next).apply()
+            refreshSettings("dock-position")
+        }
+
+        addSection("WALLPAPER")
+        val wallpaperMode = prefs.getString("wallpaper_scale_mode", "fill") ?: "fill"
+        val brightness = prefs.getFloat("wallpaper_brightness", 1.0f)
+        val dimOverlay = prefs.getFloat("wallpaper_dim_amount", 0.50f)
+
+        addRow("choose-wallpaper", "Choose wallpaper") { chooseWallpaper() }
+        addRow("wallpaper-scale", "Image fit", badge = wallpaperMode.uppercase(Locale.getDefault())) {
+            val modes = listOf("fill", "fit", "stretch", "center")
+            val idx = modes.indexOf(prefs.getString("wallpaper_scale_mode", "fill")).coerceAtLeast(0)
+            prefs.edit().putString("wallpaper_scale_mode", modes[(idx + 1) % modes.size]).apply()
+            refreshSettings("wallpaper-scale")
+        }
+        addRow("wallpaper-brightness", "Wallpaper brightness", badge = "${(brightness * 100).toInt()}%") {
+            val levels = listOf(0.8f, 0.9f, 1.0f, 1.1f, 1.2f)
+            val idx = levels.indexOf(prefs.getFloat("wallpaper_brightness", 1.0f)).coerceAtLeast(0)
+            prefs.edit().putFloat("wallpaper_brightness", levels[(idx + 1) % levels.size]).apply()
             refreshSettings("wallpaper-brightness")
         }
-
-        val dimLevels = listOf(0.0f, 0.25f, 0.4f, 0.5f, 0.65f, 0.75f)
-        val wallpaperOverlayAmount = prefs.getFloat("wallpaper_dim_amount", 0.50f)
-        addRow(
-            "wallpaper-dim",
-            "Wallpaper dark overlay",
-            "Adjust darkness behind icons and text for readability",
-            badge = "${(wallpaperOverlayAmount * 100).toInt()}%"
-        ) {
-            val current = prefs.getFloat("wallpaper_dim_amount", 0.50f)
-            val index = dimLevels.indexOf(current).coerceAtLeast(0)
-            prefs.edit().putFloat("wallpaper_dim_amount", dimLevels[(index + 1) % dimLevels.size]).apply()
+        addRow("wallpaper-dim", "Darkness scrim", badge = "${(dimOverlay * 100).toInt()}%") {
+            val levels = listOf(0.0f, 0.25f, 0.4f, 0.5f, 0.65f, 0.75f)
+            val idx = levels.indexOf(prefs.getFloat("wallpaper_dim_amount", 0.50f)).coerceAtLeast(0)
+            prefs.edit().putFloat("wallpaper_dim_amount", levels[(idx + 1) % levels.size]).apply()
             refreshSettings("wallpaper-dim")
         }
-
-        addRow("restore-wallpaper", "Restore default wallpaper", "Return to the built-in CleanTV background") {
+        addRow("restore-wallpaper", "Restore default background") {
             prefs.edit().remove("wallpaper_uri").remove("wallpaper_file_path").apply()
             File(filesDir, "selected-wallpaper").delete()
             refreshSettings("restore-wallpaper")
         }
 
-        addSection("02  /  HOME SCREEN", "Control the hero panel, dock position and header sizing")
-        val heroVisible = prefs.getBoolean("hero_visible", true)
-        val heroSize = prefs.getString("hero_size", "standard") ?: "standard"
-        val dockPosition = prefs.getString("dock_position", "standard") ?: "standard"
-        val clockSize = prefs.getString("clock_size", "standard") ?: "standard"
-        addRow("hero-visible", "Hero panel", "Show or hide the selected-app feature panel", badge = if (heroVisible) "VISIBLE" else "HIDDEN", active = heroVisible) {
-            prefs.edit().putBoolean("hero_visible", !prefs.getBoolean("hero_visible", true)).apply()
-            refreshSettings("hero-visible")
-        }
-        addRow("hero-size", "Hero size", "Cycle compact, standard and large panel sizes", badge = heroSize.uppercase(Locale.getDefault())) {
-            val next = when (prefs.getString("hero_size", "standard")) { "compact" -> "standard"; "standard" -> "large"; else -> "compact" }
-            prefs.edit().putString("hero_size", next).apply()
-            refreshSettings("hero-size")
-        }
-        addRow("dock-position", "Dock position", "Move the dock higher or lower on the home screen", badge = dockPosition.uppercase(Locale.getDefault())) {
-            val next = when (prefs.getString("dock_position", "standard")) { "high" -> "standard"; "standard" -> "low"; else -> "high" }
-            prefs.edit().putString("dock_position", next).apply()
-            refreshSettings("dock-position")
-        }
-        addRow("clock-size", "Clock and date size", "Cycle compact, standard and large header text", badge = clockSize.uppercase(Locale.getDefault())) {
-            val next = when (prefs.getString("clock_size", "standard")) { "compact" -> "standard"; "standard" -> "large"; else -> "compact" }
-            prefs.edit().putString("clock_size", next).apply()
-            refreshSettings("clock-size")
-        }
-        val dynamicGlow = CleanTVTheme.isDynamicGlowEnabled(this)
-        addRow(
-            "dynamic-glow",
-            "Dynamic app glow",
-            "Tint hero artwork backdrop and focus halo from the selected app",
-            badge = if (dynamicGlow) "ON" else "OFF",
-            active = dynamicGlow
-        ) {
-            prefs.edit().putBoolean(CleanTVTheme.KEY_DYNAMIC_GLOW, !CleanTVTheme.isDynamicGlowEnabled(this)).apply()
-            refreshSettings("dynamic-glow")
-        }
-        val idleMinutes = CleanTVTheme.idleClockMinutes(this)
-        addRow(
-            "idle-clock",
-            "Idle clock screensaver",
-            "Show an ambient dim clock when idle on the Home screen",
-            badge = if (idleMinutes > 0) "$idleMinutes MIN" else "OFF",
-            active = idleMinutes > 0
-        ) {
-            val cycle = listOf(0, 3, 5, 10)
-            val idx = cycle.indexOf(CleanTVTheme.idleClockMinutes(this)).coerceAtLeast(0)
-            prefs.edit().putInt(CleanTVTheme.KEY_IDLE_CLOCK_MINUTES, cycle[(idx + 1) % cycle.size]).apply()
-            refreshSettings("idle-clock")
-        }
-        addRow(
-            "preview-clock",
-            "Preview ambient clock",
-            "Test the built-in clock screensaver now (also selectable in TV Display > Screen saver)"
-        ) {
-            launchSubActivity(Intent(this, AmbientClockActivity::class.java))
-        }
-        val keepAwake = CleanTVTheme.isKeepScreenAwakeEnabled(this)
-        addRow(
-            "keep-awake",
-            "Keep screen awake on Home",
-            "Prevent Android TV idle sleep while CleanTV Home or the ambient clock is open",
-            badge = if (keepAwake) "ON" else "OFF",
-            active = keepAwake
-        ) {
-            KeepAwakePolicy.setEnabled(prefs, !CleanTVTheme.isKeepScreenAwakeEnabled(this))
-            refreshSettings("keep-awake")
-        }
-
-        addSection("03  /  CLOCK & DATE", "Choose what appears in the home screen header")
+        addSection("HEADER & SLEEP")
         val clockOn = prefs.getBoolean("show_clock", true)
         val dateOn = prefs.getBoolean("show_date", true)
+        val clockSize = prefs.getString("clock_size", "standard") ?: "standard"
         val timeFormat = prefs.getString("clock_format", "12h") ?: "12h"
         val dateFormat = prefs.getString("date_format", "full") ?: "full"
+        val idleMinutes = CleanTVTheme.idleClockMinutes(this)
+        val keepAwake = CleanTVTheme.isKeepScreenAwakeEnabled(this)
 
-        addRow("show-clock", "Clock", "Toggle the home screen clock", badge = if (clockOn) "ON" else "OFF", active = clockOn) {
+        addRow("show-clock", "Clock", badge = if (clockOn) "ON" else "OFF", active = clockOn) {
             prefs.edit().putBoolean("show_clock", !prefs.getBoolean("show_clock", true)).apply()
             refreshSettings("show-clock")
         }
-        addRow("show-date", "Date", "Toggle the date independently", badge = if (dateOn) "ON" else "OFF", active = dateOn) {
+        addRow("show-date", "Date", badge = if (dateOn) "ON" else "OFF", active = dateOn) {
             prefs.edit().putBoolean("show_date", !prefs.getBoolean("show_date", true)).apply()
             refreshSettings("show-date")
         }
-        addRow("time-format", "Time format", "Switch between 12-hour and 24-hour time", badge = if (timeFormat == "12h") "12-HOUR" else "24-HOUR") {
+        addRow("time-format", "Time format", badge = if (timeFormat == "12h") "12H" else "24H") {
             val next = if ((prefs.getString("clock_format", "12h") ?: "12h") == "12h") "24h" else "12h"
             prefs.edit().putString("clock_format", next).apply()
             refreshSettings("time-format")
@@ -242,11 +254,10 @@ class CleanTVSettingsActivity : Activity() {
         addRow(
             "date-format",
             "Date format",
-            "Cycle through the available date styles",
             badge = when (dateFormat) {
-                "short" -> "MONTH DAY, YEAR"
-                "weekday" -> "SHORT WEEKDAY"
-                else -> "FULL WEEKDAY"
+                "short" -> "MMM D, YYYY"
+                "weekday" -> "EEE, MMM D"
+                else -> "EEE, MMM DD"
             }
         ) {
             val next = when (prefs.getString("date_format", "full")) {
@@ -257,14 +268,52 @@ class CleanTVSettingsActivity : Activity() {
             prefs.edit().putString("date_format", next).apply()
             refreshSettings("date-format")
         }
+        addRow("clock-size", "Clock size", badge = clockSize.uppercase(Locale.getDefault())) {
+            val next = when (prefs.getString("clock_size", "standard")) {
+                "compact" -> "standard"
+                "standard" -> "large"
+                else -> "compact"
+            }
+            prefs.edit().putString("clock_size", next).apply()
+            refreshSettings("clock-size")
+        }
+        addRow(
+            "idle-clock",
+            "Ambient clock screensaver",
+            badge = if (idleMinutes > 0) "$idleMinutes MIN" else "OFF",
+            active = idleMinutes > 0
+        ) {
+            val cycle = listOf(0, 3, 5, 10)
+            val idx = cycle.indexOf(CleanTVTheme.idleClockMinutes(this)).coerceAtLeast(0)
+            prefs.edit().putInt(CleanTVTheme.KEY_IDLE_CLOCK_MINUTES, cycle[(idx + 1) % cycle.size]).apply()
+            refreshSettings("idle-clock")
+        }
+        addRow("preview-clock", "Preview ambient clock") {
+            launchSubActivity(Intent(this, AmbientClockActivity::class.java))
+        }
+        addRow(
+            "keep-awake",
+            "Keep screen awake on Home",
+            description = "Prevent Android TV idle sleep while CleanTV Home or Clock is open",
+            badge = if (keepAwake) "ON" else "OFF",
+            active = keepAwake
+        ) {
+            KeepAwakePolicy.setEnabled(prefs, !CleanTVTheme.isKeepScreenAwakeEnabled(this))
+            refreshSettings("keep-awake")
+        }
 
-        addSection("04  /  APPEARANCE", "Tune CleanTV's colours and overlay behaviour")
+        addSection("APPEARANCE")
         val accentName = when (prefs.getString("theme_accent", "crimson")) {
             "blue" -> "ICE BLUE"
             "green" -> "EMERALD"
             else -> "CRIMSON"
         }
-        addRow("theme-accent", "Accent colour", "Cycle crimson, ice blue and emerald", badge = accentName, active = true) {
+        val dynamicGlow = CleanTVTheme.isDynamicGlowEnabled(this)
+        val reducedMotion = CleanTVTheme.isReducedMotionEnabled(this)
+        val dimAmount = prefs.getFloat("drawer_dim_amount", 0.50f)
+        val panelAlpha = prefs.getInt("drawer_panel_alpha", 92)
+
+        addRow("theme-accent", "Accent colour", badge = accentName, active = true) {
             val next = when (prefs.getString("theme_accent", "crimson")) {
                 "crimson" -> "blue"
                 "blue" -> "green"
@@ -273,71 +322,71 @@ class CleanTVSettingsActivity : Activity() {
             prefs.edit().putString("theme_accent", next).apply()
             refreshSettings("theme-accent")
         }
-
-        val reducedMotion = CleanTVTheme.isReducedMotionEnabled(this)
+        addRow("dynamic-glow", "Dynamic app glow", badge = if (dynamicGlow) "ON" else "OFF", active = dynamicGlow) {
+            prefs.edit().putBoolean(CleanTVTheme.KEY_DYNAMIC_GLOW, !CleanTVTheme.isDynamicGlowEnabled(this)).apply()
+            refreshSettings("dynamic-glow")
+        }
         addRow(
             "reduced-motion",
-            "Motion speed",
-            "Switch to fast low-overhead focus snaps for instant remote response",
-            badge = if (reducedMotion) "REDUCED" else "SMOOTH",
+            "Motion style",
+            badge = if (reducedMotion) "SNAP" else "SMOOTH",
             active = reducedMotion
         ) {
             prefs.edit().putBoolean(CleanTVTheme.KEY_REDUCED_MOTION, !CleanTVTheme.isReducedMotionEnabled(this)).apply()
             refreshSettings("reduced-motion")
         }
-
-        val dimAmount = prefs.getFloat("drawer_dim_amount", 0.62f)
-        val dimName = when {
-            dimAmount < 0.5f -> "LIGHT"
-            dimAmount > 0.7f -> "HEAVY"
-            else -> "BALANCED"
-        }
-        addRow("drawer-dim", "Drawer background dim", "Cycle light, balanced and heavy background dimming", badge = dimName) {
-            val current = prefs.getFloat("drawer_dim_amount", 0.62f)
+        addRow(
+            "drawer-dim",
+            "Overlay background dim",
+            badge = when {
+                dimAmount < 0.45f -> "LIGHT"
+                dimAmount > 0.65f -> "HEAVY"
+                else -> "BALANCED"
+            }
+        ) {
+            val current = prefs.getFloat("drawer_dim_amount", 0.50f)
             val next = when {
-                current < 0.5f -> 0.62f
-                current < 0.7f -> 0.78f
-                else -> 0.42f
+                current < 0.45f -> 0.50f
+                current < 0.65f -> 0.72f
+                else -> 0.36f
             }
             prefs.edit().putFloat("drawer_dim_amount", next).apply()
             refreshSettings("drawer-dim")
         }
-
-        val panelAlpha = prefs.getInt("drawer_panel_alpha", 94)
-        val panelName = when {
-            panelAlpha <= 88 -> "TRANSLUCENT"
-            panelAlpha >= 98 -> "SOLID"
-            else -> "BALANCED"
-        }
-        addRow("drawer-panel-alpha", "Drawer panel", "Cycle panel transparency from glassy to solid", badge = panelName) {
-            val current = prefs.getInt("drawer_panel_alpha", 94)
+        addRow(
+            "drawer-panel-alpha",
+            "Panel opacity",
+            badge = when {
+                panelAlpha <= 88 -> "GLASS"
+                panelAlpha >= 98 -> "SOLID"
+                else -> "FROSTED"
+            }
+        ) {
+            val current = prefs.getInt("drawer_panel_alpha", 92)
             val next = when {
-                current <= 88 -> 94
-                current < 98 -> 100
+                current <= 88 -> 92
+                current < 98 -> 99
                 else -> 86
             }
             prefs.edit().putInt("drawer_panel_alpha", next).apply()
             refreshSettings("drawer-panel-alpha")
         }
 
-        addSection("05  /  APP MANAGEMENT", "Choose what appears and arrange your home dock")
-        addRow("hide-apps", "Hide / show apps", "Keep unwanted apps out of the App Drawer without uninstalling") {
-            launchSubActivity(Intent(this, HiddenAppsActivity::class.java))
-        }
-        addRow("edit-favourites", "Rearrange dock tiles", "Add favourites, remove them or move them up and down") {
+        addSection("APPS & MEDIA")
+        addRow("edit-favourites", "Dock favourites") {
             launchSubActivity(Intent(this, FavoritesActivity::class.java))
         }
-
-        addSection("06  /  MEDIA", "Allow CleanTV to identify active playback sessions")
+        addRow("hide-apps", "Hidden apps") {
+            launchSubActivity(Intent(this, HiddenAppsActivity::class.java))
+        }
         val mediaAccessEnabled = Settings.Secure.getString(
             contentResolver, "enabled_notification_listeners"
         )?.contains(packageName) == true
         addRow(
             "media-access",
-            if (mediaAccessEnabled) "Media detection" else "Enable media detection",
-            if (mediaAccessEnabled) "CleanTV can read active media titles and playback state"
-            else "Allow notification access to show Now Playing on the home screen",
-            badge = if (mediaAccessEnabled) "ENABLED" else "OFF",
+            "Media detection",
+            description = if (mediaAccessEnabled) null else "Allow notification access for Now Playing",
+            badge = if (mediaAccessEnabled) "ON" else "OFF",
             active = mediaAccessEnabled
         ) {
             val action = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1) {
@@ -348,15 +397,14 @@ class CleanTVSettingsActivity : Activity() {
             try {
                 startActivity(Intent(action))
             } catch (_: Exception) {
-                android.widget.Toast.makeText(this, "Notification access settings are unavailable on this TV.", android.widget.Toast.LENGTH_LONG).show()
+                android.widget.Toast.makeText(this, "Notification access unavailable.", android.widget.Toast.LENGTH_LONG).show()
             }
         }
 
-        addSection("07  /  SYSTEM & UPDATES", "Default launcher, TV settings and over-the-air CleanTV updates")
+        addSection("SYSTEM")
         addRow(
             "check-updates",
-            "Check for CleanTV updates",
-            "Download and install new CleanTV 2.0 releases directly on your TV",
+            "Software updates",
             badge = "v${CleanTVTheme.installedVersionName(this)} · B${CleanTVTheme.installedVersionCode(this)}"
         ) {
             launchSubActivity(Intent(this, UpdateActivity::class.java))
@@ -364,10 +412,8 @@ class CleanTVSettingsActivity : Activity() {
         val isDefaultHome = HomeIntegrationManager.isDefaultHome(this)
         addRow(
             "default-home",
-            if (isDefaultHome) "CleanTV default Home" else "Set CleanTV as default Home",
-            if (isDefaultHome) "CleanTV is currently registered as the device Home app"
-            else "Choose CleanTV when Android asks which launcher to use",
-            badge = if (isDefaultHome) "ACTIVE" else null,
+            "Default TV Home",
+            badge = if (isDefaultHome) "ACTIVE" else "SET",
             active = isDefaultHome
         ) {
             awaitingHomeSelection = true
@@ -375,64 +421,50 @@ class CleanTVSettingsActivity : Activity() {
                 awaitingHomeSelection = false
                 android.widget.Toast.makeText(
                     this,
-                    "This TV does not expose a Home-app selection screen.",
+                    "Home chooser unavailable on this TV.",
                     android.widget.Toast.LENGTH_LONG
                 ).show()
             }
         }
-        addRow("tv-sleep-settings", "TV Screen saver & sleep", "Open Android TV screen saver and device sleep settings") {
+        addRow("tv-sleep-settings", "TV Screen saver & sleep") {
             try {
                 startActivity(Intent(Settings.ACTION_DREAM_SETTINGS))
             } catch (_: Exception) {
                 launchSubActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS))
             }
         }
-        addRow("android-settings", "Android TV Settings", "Open the television's system settings") {
+        addRow("android-settings", "Android TV Settings") {
             launchSubActivity(Intent(Settings.ACTION_SETTINGS))
         }
 
         root.addView(TextView(this).apply {
-            text = "CLEANTV ${CleanTVTheme.installedVersionName(this@CleanTVSettingsActivity)}   •   BUILT FOR THE BIG SCREEN"
-            textSize = 11f
+            text = "CLEANTV ${CleanTVTheme.installedVersionName(this@CleanTVSettingsActivity)}  ·  BACK TO CLOSE"
+            textSize = 10f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            letterSpacing = 0.12f
+            letterSpacing = 0.14f
             setTextColor(CleanTVTheme.textMuted)
-            setPadding(0, dp(22), 0, dp(6))
+            setPadding(0, dp(16), 0, dp(4))
         })
 
-        val target = focusTag?.let { root.findViewWithTag<View>(it) } ?: root.findViewWithTag<View>("choose-wallpaper")
+        val target = focusTag?.let { root.findViewWithTag<View>(it) } ?: root.findViewWithTag<View>("home-layout")
         target?.post { target.requestFocus() }
     }
 
-    private fun addSection(title: String, subtitle: String) {
-        root.addView(View(this).apply {
-            setBackgroundColor(CleanTVTheme.dividerColor)
-            layoutParams = LinearLayout.LayoutParams(dp(48), dp(2)).apply {
-                topMargin = dp(12)
-                bottomMargin = dp(10)
-            }
-        })
+    private fun addSection(title: String) {
         root.addView(TextView(this).apply {
             text = title
-            textSize = 11f
+            textSize = 10f
             typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
             letterSpacing = 0.16f
             setTextColor(CleanTVTheme.accentColor(this@CleanTVSettingsActivity))
-            setPadding(0, 0, 0, dp(2))
-        })
-        root.addView(TextView(this).apply {
-            text = subtitle
-            textSize = 13f
-            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-            setTextColor(CleanTVTheme.textMuted)
-            setPadding(0, 0, 0, dp(10))
+            setPadding(dp(4), dp(14), 0, dp(6))
         })
     }
 
     private fun addRow(
         key: String,
         title: String,
-        description: String,
+        description: String? = null,
         badge: String? = null,
         active: Boolean = false,
         action: () -> Unit
@@ -440,7 +472,7 @@ class CleanTVSettingsActivity : Activity() {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(16), dp(11), dp(16), dp(11))
+            setPadding(dp(14), dp(10), dp(14), dp(10))
             isFocusable = true
             isFocusableInTouchMode = true
             isClickable = true
@@ -449,7 +481,7 @@ class CleanTVSettingsActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(8) }
+            ).apply { bottomMargin = dp(6) }
         }
 
         val textCol = LinearLayout(this).apply {
@@ -458,31 +490,33 @@ class CleanTVSettingsActivity : Activity() {
         }
         textCol.addView(TextView(this).apply {
             text = title
-            textSize = 16f
+            textSize = 15f
             typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
             setTextColor(Color.WHITE)
         })
-        textCol.addView(TextView(this).apply {
-            text = description
-            textSize = 12f
-            setTextColor(CleanTVTheme.textSecondary)
-            setPadding(0, dp(2), 0, 0)
-        })
+        if (!description.isNullOrBlank()) {
+            textCol.addView(TextView(this).apply {
+                text = description
+                textSize = 11f
+                setTextColor(CleanTVTheme.textSecondary)
+                setPadding(0, dp(2), 0, 0)
+            })
+        }
         card.addView(textCol)
 
         if (!badge.isNullOrBlank()) {
             card.addView(TextView(this).apply {
                 text = badge
-                textSize = 11f
+                textSize = 10f
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                 letterSpacing = 0.08f
                 setTextColor(if (active) Color.WHITE else CleanTVTheme.textSecondary)
-                setPadding(dp(11), dp(5), dp(11), dp(5))
+                setPadding(dp(10), dp(4), dp(10), dp(4))
                 background = CleanTVTheme.badgeDrawable(this@CleanTVSettingsActivity, active = active, radiusDp = 8)
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { marginStart = dp(12) }
+                ).apply { marginStart = dp(10) }
             })
         }
 
@@ -503,11 +537,6 @@ class CleanTVSettingsActivity : Activity() {
     private fun refreshSettings(focusTag: String?) {
         setResult(Activity.RESULT_OK)
         renderSettings(focusTag)
-    }
-
-    private fun setWallpaperMode(mode: String, focusTag: String) {
-        prefs.edit().putString("wallpaper_scale_mode", mode).apply()
-        refreshSettings(focusTag)
     }
 
     private fun chooseWallpaper() {

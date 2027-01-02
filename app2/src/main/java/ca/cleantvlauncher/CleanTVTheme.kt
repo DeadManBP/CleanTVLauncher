@@ -19,16 +19,21 @@ object CleanTVTheme {
     const val KEY_REDUCED_MOTION = "reduced_motion"
     const val KEY_IDLE_CLOCK_MINUTES = "idle_clock_minutes"
     const val KEY_KEEP_SCREEN_AWAKE = KeepAwakePolicy.PREF_KEY
+    const val KEY_HOME_LAYOUT = "home_layout_mode"
+    const val KEY_QUICK_STRIP = "home_quick_strip"
+    const val KEY_HERO_STYLE = "hero_style"
+    const val KEY_SHOW_BRAND_LOGO = "show_brand_logo"
+    const val KEY_SHOW_NETWORK_PILL = "show_network_pill"
 
     val bgDeep = Color.rgb(11, 14, 20)
     val panelSurface = Color.argb(242, 17, 21, 29)
     val panelBorder = Color.argb(95, 140, 156, 178)
     val cardSurface = Color.argb(225, 25, 31, 42)
     val cardBorder = Color.argb(125, 76, 90, 110)
-    val glassSurface = Color.argb(184, 16, 20, 29)
-    val glassBorder = Color.argb(72, 224, 232, 244)
-    val dockGlass = Color.argb(228, 13, 17, 24)
-    val dockBorder = Color.argb(88, 210, 220, 235)
+    val glassSurface = Color.argb(176, 14, 18, 26)
+    val glassBorder = Color.argb(76, 224, 232, 244)
+    val dockGlass = Color.argb(214, 12, 15, 22)
+    val dockBorder = Color.argb(92, 210, 220, 235)
     val dividerColor = Color.argb(58, 255, 255, 255)
 
     val textPrimary = Color.WHITE
@@ -46,6 +51,33 @@ object CleanTVTheme {
     fun accentKey(context: Context): String =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getString(KEY_THEME_ACCENT, "crimson") ?: "crimson"
+
+    fun homeLayoutMode(context: Context): HomeLayoutMode {
+        val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_HOME_LAYOUT, null)
+        return HomeLayoutMode.fromPref(raw)
+    }
+
+    fun quickStripMode(context: Context): QuickStripMode {
+        val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_QUICK_STRIP, null)
+        return QuickStripMode.fromPref(raw)
+    }
+
+    fun heroStyle(context: Context): HeroStyle {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_HERO_STYLE, null)
+        val legacyVisible = prefs.getBoolean("hero_visible", true)
+        return HeroStyle.fromPref(raw, legacyVisible)
+    }
+
+    fun isBrandLogoVisible(context: Context): Boolean =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_SHOW_BRAND_LOGO, true)
+
+    fun isNetworkPillVisible(context: Context): Boolean =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_SHOW_NETWORK_PILL, true)
 
     fun isDynamicGlowEnabled(context: Context): Boolean =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -116,16 +148,96 @@ object CleanTVTheme {
         return withTopSpecularSheen(context, base, radiusPx, topAlpha = if (focused) 34 else 22)
     }
 
-    fun dockPillDrawable(context: Context): android.graphics.drawable.Drawable {
-        // Concentric outer corner radius: tile (14dp) + dock padding (10dp) = 24dp.
-        val radiusPx = dp(context, 24).toFloat()
+    fun dockPillDrawable(context: Context, radiusDp: Int = 22): android.graphics.drawable.Drawable {
+        val radiusPx = dp(context, radiusDp).toFloat()
         val base = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = radiusPx
-            setColor(dockGlass)
-            setStroke(dp(context, 1), dockBorder)
+            setColor(Color.argb(182, 15, 17, 23))
+            setStroke(dp(context, 1), Color.argb(92, 240, 244, 252))
         }
-        return withTopSpecularSheen(context, base, radiusPx, topAlpha = 24)
+        return withTopSpecularSheen(context, base, radiusPx, topAlpha = 26)
+    }
+
+    fun navCapsuleDrawable(context: Context, radiusDp: Int = 22): android.graphics.drawable.Drawable {
+        val radiusPx = dp(context, radiusDp).toFloat()
+        val base = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = radiusPx
+            setColor(Color.argb(178, 12, 14, 19))
+            setStroke(dp(context, 1), Color.argb(72, 235, 240, 248))
+        }
+        return withTopSpecularSheen(context, base, radiusPx, topAlpha = 20)
+    }
+
+    fun sideNavItemDrawable(
+        context: Context,
+        focused: Boolean,
+        active: Boolean
+    ): android.graphics.drawable.Drawable {
+        val radiusPx = dp(context, 13).toFloat()
+        val accent = accentColor(context)
+        return GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = radiusPx
+            setColor(
+                when {
+                    focused -> ArtworkColorSampler.withAlpha(accent, 96)
+                    active -> ArtworkColorSampler.withAlpha(accent, 42)
+                    else -> Color.TRANSPARENT
+                }
+            )
+            if (focused) {
+                setStroke(dp(context, 2), accent)
+            } else if (active) {
+                setStroke(dp(context, 1), ArtworkColorSampler.withAlpha(accent, 145))
+            }
+        }
+    }
+
+    fun heroOpenPillDrawable(
+        context: Context,
+        focused: Boolean,
+        accentOverride: Int? = null
+    ): android.graphics.drawable.Drawable {
+        val accent = accentOverride ?: accentColor(context)
+        return GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(context, 99).toFloat()
+            setColor(
+                if (focused) ArtworkColorSampler.withAlpha(accent, 215)
+                else Color.argb(148, 16, 19, 26)
+            )
+            setStroke(
+                dp(context, if (focused) 2 else 1),
+                if (focused) Color.argb(235, 255, 224, 228) else Color.argb(115, 255, 255, 255)
+            )
+        }
+    }
+
+    fun bannerFocusFrameDrawable(
+        context: Context,
+        focused: Boolean,
+        radiusDp: Int = 14,
+        accentOverride: Int? = null
+    ): GradientDrawable {
+        val accent = accentOverride ?: accentColor(context)
+        return GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(context, radiusDp).toFloat()
+            setColor(Color.TRANSPARENT)
+            setStroke(
+                dp(context, if (focused) 2 else 1),
+                if (focused) accent else Color.argb(56, 255, 255, 255)
+            )
+        }
+    }
+
+    fun floatingControlSheetDrawable(context: Context): GradientDrawable = GradientDrawable().apply {
+        shape = GradientDrawable.RECTANGLE
+        cornerRadius = dp(context, 20).toFloat()
+        setColor(Color.argb(236, 14, 16, 22))
+        setStroke(dp(context, 1), Color.argb(82, 220, 228, 242))
     }
 
     fun cardDrawable(
@@ -145,20 +257,20 @@ object CleanTVTheme {
                     focused && accentOverride != null ->
                         ArtworkColorSampler.darkCardGradientFromAccent(accent).first
                     focused -> accentFocusFill(context)
-                    selected -> Color.argb(235, 31, 39, 52)
-                    else -> cardSurface
+                    selected -> Color.argb(228, 28, 34, 46)
+                    else -> Color.argb(214, 18, 22, 30)
                 }
             )
             setStroke(
                 dp(context, if (focused || selected) 2 else 1),
                 when {
                     focused -> accent
-                    selected -> ArtworkColorSampler.withAlpha(accent, 135)
-                    else -> cardBorder
+                    selected -> ArtworkColorSampler.withAlpha(accent, 145)
+                    else -> Color.argb(72, 220, 228, 242)
                 }
             )
         }
-        return if (focused) withTopSpecularSheen(context, base, radiusPx, topAlpha = 36) else base
+        return if (focused) withTopSpecularSheen(context, base, radiusPx, topAlpha = 34) else base
     }
 
     private fun withTopSpecularSheen(

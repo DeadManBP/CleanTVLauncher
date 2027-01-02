@@ -164,6 +164,72 @@ class LauncherLogicTest {
         assertFalse(KeepAwakePolicy.isEnabled(prefs))
     }
 
+    @Test
+    fun `home layout modes, quick strip, and hero styles map preferences cleanly`() {
+        assertEquals(HomeLayoutMode.BOTTOM_BAR, HomeLayoutMode.fromPref(null))
+        assertEquals(HomeLayoutMode.SIDE_RAIL, HomeLayoutMode.fromPref("side_rail"))
+
+        assertFalse(QuickStripMode.AUTO.shouldShow(HomeLayoutMode.BOTTOM_BAR))
+        assertTrue(QuickStripMode.AUTO.shouldShow(HomeLayoutMode.SIDE_RAIL))
+        assertTrue(QuickStripMode.ON.shouldShow(HomeLayoutMode.BOTTOM_BAR))
+        assertFalse(QuickStripMode.OFF.shouldShow(HomeLayoutMode.SIDE_RAIL))
+
+        assertEquals(HeroStyle.EDITORIAL, HeroStyle.fromPref(null, legacyHeroVisible = true))
+        assertEquals(HeroStyle.HIDDEN, HeroStyle.fromPref(null, legacyHeroVisible = false))
+        assertEquals(HeroStyle.COMPACT_CARD, HeroStyle.fromPref("card", legacyHeroVisible = true))
+    }
+
+    @Test
+    fun `navigation policy builds mockup tabs, filters categories, and formats hero subtitles`() {
+        val bottomTabs = HomeNavigationPolicy.tabsFor(HomeLayoutMode.BOTTOM_BAR)
+        assertEquals(
+            listOf(
+                HomeNavTab.HOME,
+                HomeNavTab.LIVE_TV,
+                HomeNavTab.MOVIES,
+                HomeNavTab.SERIES,
+                HomeNavTab.FAVOURITES,
+                HomeNavTab.CONTROL_CENTER
+            ),
+            bottomTabs
+        )
+        val railTabs = HomeNavigationPolicy.tabsFor(HomeLayoutMode.SIDE_RAIL)
+        assertTrue(HomeNavTab.APPS in railTabs && HomeNavTab.SETTINGS in railTabs)
+
+        val candidates = listOf(
+            HomeTabFilterCandidate("ar.tvplayer.tv", "TiviMate", AppCategory.MEDIA),
+            HomeTabFilterCandidate("com.netflix.ninja", "Netflix", AppCategory.MEDIA),
+            HomeTabFilterCandidate("com.spotify.tv.android", "Spotify", AppCategory.MEDIA),
+            HomeTabFilterCandidate("ca.cleantvlauncher.xbox-input", "XBOX", AppCategory.GAMES),
+            HomeTabFilterCandidate("com.example.files", "Files", AppCategory.TOOLS)
+        )
+
+        val liveApps = HomeNavigationPolicy.filterAppsForTab(
+            HomeNavTab.LIVE_TV,
+            candidates,
+            listOf("com.spotify.tv.android")
+        )
+        assertEquals(listOf("ar.tvplayer.tv", "ca.cleantvlauncher.xbox-input"), liveApps.map { it.packageName })
+
+        val movieApps = HomeNavigationPolicy.filterAppsForTab(
+            HomeNavTab.MOVIES,
+            candidates,
+            emptyList()
+        )
+        assertEquals("com.netflix.ninja", movieApps.first().packageName)
+
+        val (_, xboxSub) = HomeNavigationPolicy.heroKickerAndSubtitle(
+            "ca.cleantvlauncher.xbox-input", "XBOX", AppCategory.GAMES, isPinned = false
+        )
+        assertTrue(xboxSub.contains("HDMI 1"))
+
+        val (tvKicker, tvSub) = HomeNavigationPolicy.heroKickerAndSubtitle(
+            "ar.tvplayer.tv", "Canadian IPTV", AppCategory.MEDIA, isPinned = true
+        )
+        assertEquals("FEATURED APP", tvKicker)
+        assertTrue(tvSub.contains("Live TV"))
+    }
+
     private fun fakePrefs(): SharedPreferences {
         val data = HashMap<String, Any?>()
         val editor = Proxy.newProxyInstance(

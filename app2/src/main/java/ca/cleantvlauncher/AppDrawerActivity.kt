@@ -83,15 +83,15 @@ class AppDrawerActivity : Activity() {
 
     private fun applyDrawerTheme() {
         val prefs = getSharedPreferences(CleanTVTheme.PREFS_NAME, MODE_PRIVATE)
-        window.setDimAmount(prefs.getFloat("drawer_dim_amount", 0.62f).coerceIn(0.25f, 0.85f))
-        val panelAlpha = prefs.getInt("drawer_panel_alpha", 94)
+        window.setDimAmount(prefs.getFloat("drawer_dim_amount", 0.48f).coerceIn(0.25f, 0.85f))
+        val panelAlpha = prefs.getInt("drawer_panel_alpha", 92)
         drawerPanel.background = CleanTVTheme.overlaySheetDrawable(this, leftCornerDp = 24, alphaPercent = panelAlpha)
         drawerPanel.layoutParams = FrameLayout.LayoutParams(
-            (resources.displayMetrics.widthPixels * 0.88f).toInt(),
+            (resources.displayMetrics.widthPixels * 0.86f).toInt(),
             FrameLayout.LayoutParams.MATCH_PARENT,
             Gravity.END
         )
-        kicker.setTextColor(CleanTVTheme.accentColor(this))
+        kicker.visibility = View.GONE
     }
 
     private fun buildFilters() {
@@ -169,12 +169,14 @@ class AppDrawerActivity : Activity() {
         entries.addAll(filtered)
 
         title.text = when (activeFilter) {
-            Filter.ALL -> "ALL APPS"
-            Filter.FAVOURITES -> "FAVOURITES"
-            Filter.RECENT -> "RECENTLY USED"
-            else -> activeFilter.title
+            Filter.ALL -> "Apps"
+            Filter.FAVOURITES -> "Favourites"
+            Filter.RECENT -> "Recent"
+            Filter.MEDIA -> "Media"
+            Filter.GAMES -> "Games"
+            Filter.TOOLS -> "Tools"
         }
-        subtitle.text = "${filtered.size} apps  •  ${visibleApps.size} visible  •  Press Menu/Info for options"
+        subtitle.text = "${filtered.size} apps"
         if (entries.isEmpty()) {
             val empty = TextView(this).apply {
                 text = if (activeFilter == Filter.RECENT) "Apps you launch will appear here."

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/home_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/wallpaper_gradient"
@@ -10,8 +11,8 @@
         android:id="@+id/wallpaper"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:layout_alignParentTop="true"
         android:layout_alignParentStart="true"
+        android:layout_alignParentTop="true"
         android:scaleType="centerCrop"
         android:visibility="gone" />
 
@@ -19,9 +20,9 @@
         android:id="@+id/hero_ambient"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:layout_alignParentTop="true"
         android:layout_alignParentStart="true"
-        android:alpha="0.46"
+        android:layout_alignParentTop="true"
+        android:alpha="0.42"
         android:scaleType="fitXY"
         android:visibility="gone" />
 
@@ -29,126 +30,227 @@
         android:id="@+id/wallpaper_dim"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:layout_alignParentTop="true"
         android:layout_alignParentStart="true"
+        android:layout_alignParentTop="true"
         android:background="#80000000"
         android:visibility="gone" />
 
+    <View
+        android:id="@+id/editorial_scrim"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_alignParentStart="true"
+        android:layout_alignParentTop="true" />
+
+    <!-- Top-left CleanTV LAUNCHER brand mark -->
     <LinearLayout
-        android:id="@+id/clock_block"
+        android:id="@+id/brand_logo"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_alignParentTop="true"
         android:layout_alignParentStart="true"
-        android:layout_marginTop="28dp"
-        android:layout_marginStart="42dp"
+        android:layout_alignParentTop="true"
+        android:layout_marginStart="34dp"
+        android:layout_marginTop="20dp"
+        android:gravity="center_horizontal"
         android:orientation="vertical">
 
-        <TextView
-            android:id="@+id/clock"
+        <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:includeFontPadding="false"
-            android:shadowColor="#AA000000"
-            android:shadowDx="0"
-            android:shadowDy="2"
-            android:shadowRadius="8"
-            android:textColor="#FFFFFF"
-            android:textSize="48sp"
-            android:textStyle="bold" />
+            android:gravity="bottom"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/brand_clean"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:includeFontPadding="false"
+                android:shadowColor="#CC000000"
+                android:shadowDx="0"
+                android:shadowDy="2"
+                android:shadowRadius="8"
+                android:text="Clean"
+                android:textColor="#FFFFFF"
+                android:textSize="28sp" />
+
+            <TextView
+                android:id="@+id/brand_tv"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="2dp"
+                android:includeFontPadding="false"
+                android:shadowColor="#99E62E43"
+                android:shadowDx="0"
+                android:shadowDy="0"
+                android:shadowRadius="10"
+                android:text="TV"
+                android:textColor="#E62E43"
+                android:textSize="28sp"
+                android:textStyle="bold" />
+        </LinearLayout>
 
         <TextView
-            android:id="@+id/date"
+            android:id="@+id/brand_sub"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
+            android:layout_marginTop="-2dp"
+            android:includeFontPadding="false"
+            android:letterSpacing="0.34"
             android:shadowColor="#AA000000"
             android:shadowDx="0"
             android:shadowDy="1"
-            android:shadowRadius="6"
-            android:textColor="#CED6E2"
-            android:textSize="17sp" />
+            android:shadowRadius="5"
+            android:text="LAUNCHER"
+            android:textColor="#D8E0EA"
+            android:textSize="9sp"
+            android:textStyle="bold" />
     </LinearLayout>
 
+    <!-- Top-right unified Clock | Weather composite -->
     <LinearLayout
         android:id="@+id/weather_stack"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_alignParentTop="true"
         android:layout_alignParentEnd="true"
-        android:layout_marginTop="28dp"
-        android:layout_marginEnd="36dp"
+        android:layout_marginTop="20dp"
+        android:layout_marginEnd="34dp"
         android:clipChildren="false"
         android:clipToPadding="false"
         android:gravity="end"
         android:orientation="vertical">
 
         <LinearLayout
-            android:id="@+id/weather_widget"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:background="@drawable/weather_panel"
             android:clipChildren="false"
             android:clipToPadding="false"
             android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingStart="14dp"
-            android:paddingTop="10dp"
-            android:paddingEnd="16dp"
-            android:paddingBottom="10dp">
-
-            <TextView
-                android:id="@+id/weather_icon"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:gravity="center"
-                android:includeFontPadding="false"
-                android:text="☁"
-                android:textColor="#FFFFFF"
-                android:textSize="32sp" />
+            android:orientation="horizontal">
 
             <LinearLayout
+                android:id="@+id/clock_block"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="10dp"
+                android:gravity="end"
                 android:orientation="vertical">
 
                 <TextView
-                    android:id="@+id/weather_temp"
+                    android:id="@+id/clock"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:includeFontPadding="false"
-                    android:maxLines="1"
-                    android:text="--°"
+                    android:shadowColor="#CC000000"
+                    android:shadowDx="0"
+                    android:shadowDy="2"
+                    android:shadowRadius="8"
                     android:textColor="#FFFFFF"
                     android:textSize="26sp"
                     android:textStyle="bold" />
 
                 <TextView
-                    android:id="@+id/weather_condition"
+                    android:id="@+id/date"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:ellipsize="end"
-                    android:lineSpacingExtra="1dp"
-                    android:maxWidth="172dp"
-                    android:maxLines="2"
-                    android:text="Weather loading"
-                    android:textColor="#D8E0EA"
+                    android:shadowColor="#BB000000"
+                    android:shadowDx="0"
+                    android:shadowDy="1"
+                    android:shadowRadius="6"
+                    android:textColor="#D5DDE8"
                     android:textSize="12sp" />
+            </LinearLayout>
+
+            <View
+                android:id="@+id/clock_weather_divider"
+                android:layout_width="1dp"
+                android:layout_height="34dp"
+                android:layout_marginStart="14dp"
+                android:layout_marginEnd="6dp"
+                android:background="#66FFFFFF" />
+
+            <LinearLayout
+                android:id="@+id/weather_widget"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:clipChildren="false"
+                android:clipToPadding="false"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="10dp"
+                android:paddingTop="6dp"
+                android:paddingEnd="10dp"
+                android:paddingBottom="6dp">
 
                 <TextView
-                    android:id="@+id/weather_highlow"
+                    android:id="@+id/weather_icon"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:ellipsize="end"
-                    android:lineSpacingExtra="1dp"
-                    android:maxWidth="172dp"
-                    android:maxLines="2"
-                    android:text="H --°  L --°"
-                    android:textColor="#A7B5C8"
-                    android:textSize="11sp" />
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:shadowColor="#AA000000"
+                    android:shadowDx="0"
+                    android:shadowDy="2"
+                    android:shadowRadius="6"
+                    android:text="☁"
+                    android:textColor="#FFFFFF"
+                    android:textSize="26sp" />
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/weather_temp"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:includeFontPadding="false"
+                        android:maxLines="1"
+                        android:shadowColor="#CC000000"
+                        android:shadowDx="0"
+                        android:shadowDy="1"
+                        android:shadowRadius="6"
+                        android:text="--°"
+                        android:textColor="#FFFFFF"
+                        android:textSize="22sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/weather_condition"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="1dp"
+                        android:ellipsize="end"
+                        android:lineSpacingExtra="1dp"
+                        android:maxWidth="156dp"
+                        android:maxLines="2"
+                        android:shadowColor="#BB000000"
+                        android:shadowDx="0"
+                        android:shadowDy="1"
+                        android:shadowRadius="5"
+                        android:text="Weather loading"
+                        android:textColor="#E2E8F0"
+                        android:textSize="11sp" />
+
+                    <TextView
+                        android:id="@+id/weather_highlow"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="1dp"
+                        android:ellipsize="end"
+                        android:lineSpacingExtra="1dp"
+                        android:maxWidth="156dp"
+                        android:maxLines="2"
+                        android:shadowColor="#BB000000"
+                        android:shadowDx="0"
+                        android:shadowDy="1"
+                        android:shadowRadius="5"
+                        android:text="Brockville"
+                        android:textColor="#B0BDCE"
+                        android:textSize="10sp" />
+                </LinearLayout>
             </LinearLayout>
         </LinearLayout>
 
@@ -156,24 +258,214 @@
             android:id="@+id/network_speed"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
+            android:layout_marginTop="5dp"
             android:background="@drawable/weather_panel"
             android:gravity="center_vertical"
-            android:paddingStart="13dp"
-            android:paddingTop="6dp"
-            android:paddingEnd="13dp"
-            android:paddingBottom="6dp"
-            android:text="↓ -- KB/s   ↑ -- KB/s"
+            android:maxLines="1"
+            android:paddingStart="10dp"
+            android:paddingTop="4dp"
+            android:paddingEnd="10dp"
+            android:paddingBottom="4dp"
+            android:text="●  ↓ -- KB/s   ↑ -- KB/s"
             android:textColor="#C4D0DF"
-            android:textSize="11sp"
+            android:textSize="10sp"
             android:textStyle="bold" />
-
     </LinearLayout>
 
+    <!-- Slim centered Now Playing pill -->
+    <LinearLayout
+        android:id="@+id/now_playing_panel"
+        android:layout_width="340dp"
+        android:layout_height="wrap_content"
+        android:layout_alignParentTop="true"
+        android:layout_centerHorizontal="true"
+        android:layout_marginTop="20dp"
+        android:background="@drawable/weather_panel"
+        android:clipChildren="false"
+        android:clipToPadding="false"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="14dp"
+        android:paddingTop="6dp"
+        android:paddingEnd="10dp"
+        android:paddingBottom="6dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/now_playing_text"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="8dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:gravity="start|center_vertical"
+            android:lineSpacingExtra="1dp"
+            android:maxLines="2"
+            android:textColor="#FFFFFF"
+            android:textSize="11sp" />
+
+        <TextView
+            android:id="@+id/media_previous"
+            android:layout_width="30dp"
+            android:layout_height="30dp"
+            android:background="@drawable/dock_pill"
+            android:clickable="true"
+            android:contentDescription="Previous track"
+            android:focusable="true"
+            android:gravity="center"
+            android:nextFocusLeft="@id/media_previous"
+            android:nextFocusRight="@id/media_play_pause"
+            android:text="◀◀"
+            android:textColor="#FFFFFF"
+            android:textSize="10sp" />
+
+        <TextView
+            android:id="@+id/media_play_pause"
+            android:layout_width="32dp"
+            android:layout_height="30dp"
+            android:layout_marginStart="5dp"
+            android:background="@drawable/dock_pill"
+            android:clickable="true"
+            android:contentDescription="Play or pause"
+            android:focusable="true"
+            android:gravity="center"
+            android:nextFocusLeft="@id/media_previous"
+            android:nextFocusRight="@id/media_next"
+            android:text="▶"
+            android:textColor="#FFFFFF"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/media_next"
+            android:layout_width="30dp"
+            android:layout_height="30dp"
+            android:layout_marginStart="5dp"
+            android:background="@drawable/dock_pill"
+            android:clickable="true"
+            android:contentDescription="Next track"
+            android:focusable="true"
+            android:gravity="center"
+            android:nextFocusLeft="@id/media_play_pause"
+            android:nextFocusRight="@id/weather_widget"
+            android:text="▶▶"
+            android:textColor="#FFFFFF"
+            android:textSize="10sp" />
+    </LinearLayout>
+
+    <!-- Image 1 left vertical navigation rail (optional in Settings) -->
+    <LinearLayout
+        android:id="@+id/side_nav_rail"
+        android:layout_width="146dp"
+        android:layout_height="wrap_content"
+        android:layout_alignParentStart="true"
+        android:layout_alignParentTop="true"
+        android:layout_marginStart="28dp"
+        android:layout_marginTop="94dp"
+        android:clipChildren="false"
+        android:clipToPadding="false"
+        android:descendantFocusability="afterDescendants"
+        android:orientation="vertical"
+        android:paddingStart="8dp"
+        android:paddingTop="10dp"
+        android:paddingEnd="8dp"
+        android:paddingBottom="10dp"
+        android:visibility="gone" />
+
+    <!-- Default Editorial Open-Wallpaper Hero matching both mockups -->
+    <LinearLayout
+        android:id="@+id/hero_editorial_panel"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_alignParentStart="true"
+        android:layout_alignParentTop="true"
+        android:layout_marginStart="42dp"
+        android:layout_marginTop="132dp"
+        android:clipChildren="false"
+        android:clipToPadding="false"
+        android:orientation="vertical">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <View
+                android:id="@+id/hero_editorial_bar"
+                android:layout_width="3dp"
+                android:layout_height="13dp"
+                android:layout_marginEnd="8dp"
+                android:background="#E62E43" />
+
+            <TextView
+                android:id="@+id/hero_editorial_kicker"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:letterSpacing="0.18"
+                android:shadowColor="#CC000000"
+                android:shadowDx="0"
+                android:shadowDy="1"
+                android:shadowRadius="4"
+                android:text="FEATURED APP"
+                android:textColor="#E85A6C"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/hero_editorial_title"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="3dp"
+            android:ellipsize="end"
+            android:includeFontPadding="false"
+            android:maxWidth="480dp"
+            android:maxLines="1"
+            android:shadowColor="#DD000000"
+            android:shadowDx="0"
+            android:shadowDy="3"
+            android:shadowRadius="10"
+            android:textColor="#FFFFFF"
+            android:textSize="36sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/hero_editorial_subtitle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:ellipsize="end"
+            android:maxWidth="460dp"
+            android:maxLines="1"
+            android:shadowColor="#CC000000"
+            android:shadowDx="0"
+            android:shadowDy="2"
+            android:shadowRadius="6"
+            android:textColor="#DCE3EE"
+            android:textSize="14sp" />
+
+        <TextView
+            android:id="@+id/hero_open_btn"
+            android:layout_width="wrap_content"
+            android:layout_height="36dp"
+            android:layout_marginTop="12dp"
+            android:clickable="true"
+            android:focusable="true"
+            android:focusableInTouchMode="true"
+            android:gravity="center"
+            android:paddingStart="18dp"
+            android:paddingEnd="20dp"
+            android:text="▶   Open"
+            android:textColor="#FFFFFF"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- Legacy Compact Hero Card (optional in Settings -> Hero style) -->
     <LinearLayout
         android:id="@+id/hero_card"
-        android:layout_width="360dp"
-        android:layout_height="164dp"
+        android:layout_width="350dp"
+        android:layout_height="156dp"
         android:layout_alignParentTop="true"
         android:layout_centerHorizontal="true"
         android:layout_marginTop="34dp"
@@ -183,7 +475,8 @@
         android:paddingStart="24dp"
         android:paddingTop="12dp"
         android:paddingEnd="24dp"
-        android:paddingBottom="12dp">
+        android:paddingBottom="12dp"
+        android:visibility="gone">
 
         <LinearLayout
             android:layout_width="wrap_content"
@@ -211,8 +504,8 @@
 
         <ImageView
             android:id="@+id/hero_banner"
-            android:layout_width="300dp"
-            android:layout_height="84dp"
+            android:layout_width="290dp"
+            android:layout_height="78dp"
             android:layout_marginTop="6dp"
             android:scaleType="fitCenter" />
 
@@ -225,107 +518,31 @@
             android:includeFontPadding="false"
             android:maxLines="1"
             android:textColor="#FFFFFF"
-            android:textSize="21sp"
+            android:textSize="20sp"
             android:textStyle="bold" />
     </LinearLayout>
 
-    <LinearLayout
-        android:id="@+id/now_playing_panel"
-        android:layout_width="450dp"
-        android:layout_height="wrap_content"
-        android:layout_below="@id/hero_card"
-        android:layout_centerHorizontal="true"
-        android:layout_marginTop="10dp"
-        android:background="@drawable/weather_panel"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingStart="16dp"
-        android:paddingTop="8dp"
-        android:paddingEnd="12dp"
-        android:paddingBottom="8dp"
-        android:visibility="gone">
-
-        <TextView
-            android:id="@+id/now_playing_text"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_marginEnd="10dp"
-            android:layout_weight="1"
-            android:ellipsize="end"
-            android:gravity="start|center_vertical"
-            android:lineSpacingExtra="2dp"
-            android:maxLines="2"
-            android:textColor="#FFFFFF"
-            android:textSize="12sp" />
-
-        <TextView
-            android:id="@+id/media_previous"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
-            android:background="@drawable/dock_pill"
-            android:clickable="true"
-            android:contentDescription="Previous track"
-            android:focusable="true"
-            android:gravity="center"
-            android:nextFocusLeft="@id/media_previous"
-            android:nextFocusRight="@id/media_play_pause"
-            android:text="◀◀"
-            android:textColor="#FFFFFF"
-            android:textSize="12sp" />
-
-        <TextView
-            android:id="@+id/media_play_pause"
-            android:layout_width="38dp"
-            android:layout_height="36dp"
-            android:layout_marginStart="6dp"
-            android:background="@drawable/dock_pill"
-            android:clickable="true"
-            android:contentDescription="Play or pause"
-            android:focusable="true"
-            android:gravity="center"
-            android:nextFocusLeft="@id/media_previous"
-            android:nextFocusRight="@id/media_next"
-            android:text="▶"
-            android:textColor="#FFFFFF"
-            android:textSize="14sp" />
-
-        <TextView
-            android:id="@+id/media_next"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
-            android:layout_marginStart="6dp"
-            android:background="@drawable/dock_pill"
-            android:clickable="true"
-            android:contentDescription="Next track"
-            android:focusable="true"
-            android:gravity="center"
-            android:nextFocusLeft="@id/media_play_pause"
-            android:nextFocusRight="@id/weather_widget"
-            android:text="▶▶"
-            android:textColor="#FFFFFF"
-            android:textSize="12sp" />
-    </LinearLayout>
-
+    <!-- Main horizontal frosted glass dock -->
     <HorizontalScrollView
         android:id="@+id/dock_scroll"
         android:layout_width="wrap_content"
-        android:layout_height="104dp"
-        android:layout_alignParentBottom="true"
+        android:layout_height="96dp"
+        android:layout_alignParentTop="true"
         android:layout_centerHorizontal="true"
-        android:layout_marginStart="36dp"
-        android:layout_marginEnd="36dp"
-        android:layout_marginBottom="70dp"
+        android:layout_marginStart="32dp"
+        android:layout_marginTop="340dp"
+        android:layout_marginEnd="32dp"
         android:background="@drawable/dock_pill"
         android:clipChildren="false"
         android:clipToPadding="false"
         android:descendantFocusability="afterDescendants"
-        android:fillViewport="true"
+        android:fillViewport="false"
         android:focusable="false"
         android:focusableInTouchMode="false"
-        android:paddingStart="20dp"
-        android:paddingTop="10dp"
-        android:paddingEnd="20dp"
-        android:paddingBottom="10dp"
+        android:paddingStart="16dp"
+        android:paddingTop="11dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="11dp"
         android:scrollbars="none">
 
         <LinearLayout
@@ -336,7 +553,102 @@
             android:clipToPadding="false"
             android:gravity="center"
             android:orientation="horizontal" />
+    </HorizontalScrollView>
 
+    <!-- Optional Recent & Favourites quick-cards strip (Image 1 / Settings toggle) -->
+    <LinearLayout
+        android:id="@+id/bottom_strip_section"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_below="@id/dock_scroll"
+        android:layout_marginStart="32dp"
+        android:layout_marginTop="14dp"
+        android:layout_marginEnd="32dp"
+        android:clipChildren="false"
+        android:clipToPadding="false"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="4dp"
+            android:layout_marginBottom="8dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <View
+                android:id="@+id/bottom_strip_bar"
+                android:layout_width="3dp"
+                android:layout_height="13dp"
+                android:layout_marginEnd="8dp"
+                android:background="#E62E43" />
+
+            <TextView
+                android:id="@+id/bottom_strip_title"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:shadowColor="#CC000000"
+                android:shadowDx="0"
+                android:shadowDy="1"
+                android:shadowRadius="4"
+                android:text="Recent &amp; Favourites"
+                android:textColor="#FFFFFF"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <HorizontalScrollView
+            android:id="@+id/bottom_strip_scroll"
+            android:layout_width="match_parent"
+            android:layout_height="88dp"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:descendantFocusability="afterDescendants"
+            android:focusable="false"
+            android:focusableInTouchMode="false"
+            android:paddingTop="4dp"
+            android:paddingBottom="4dp"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:id="@+id/bottom_strip_row"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:clipChildren="false"
+                android:clipToPadding="false"
+                android:gravity="center_vertical"
+                android:orientation="horizontal" />
+        </HorizontalScrollView>
+    </LinearLayout>
+
+    <!-- Image 2 centered Bottom Navigation Pill Bar -->
+    <HorizontalScrollView
+        android:id="@+id/bottom_nav_capsule"
+        android:layout_width="wrap_content"
+        android:layout_height="46dp"
+        android:layout_alignParentBottom="true"
+        android:layout_centerHorizontal="true"
+        android:layout_marginStart="28dp"
+        android:layout_marginEnd="28dp"
+        android:layout_marginBottom="16dp"
+        android:clipChildren="false"
+        android:clipToPadding="false"
+        android:descendantFocusability="afterDescendants"
+        android:focusable="false"
+        android:focusableInTouchMode="false"
+        android:paddingStart="10dp"
+        android:paddingEnd="10dp"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:id="@+id/bottom_nav_row"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:gravity="center_vertical"
+            android:orientation="horizontal" />
     </HorizontalScrollView>
 
 </RelativeLayout>
