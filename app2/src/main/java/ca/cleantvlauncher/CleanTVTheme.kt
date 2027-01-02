@@ -227,7 +227,7 @@ object CleanTVTheme {
             cornerRadius = dp(context, radiusDp).toFloat()
             setColor(Color.TRANSPARENT)
             setStroke(
-                dp(context, if (focused) 2 else 1),
+                dp(context, if (focused) 3 else 1),
                 if (focused) accent else Color.argb(56, 255, 255, 255)
             )
         }
@@ -394,9 +394,9 @@ object CleanTVTheme {
     }
 
     fun installedVersionName(context: Context): String = try {
-        context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "2.0"
+        context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "3.0"
     } catch (_: Exception) {
-        "2.0"
+        "3.0"
     }
 
     fun isConfirmKey(keyCode: Int): Boolean = RemoteInputKeys.isConfirmKey(keyCode)

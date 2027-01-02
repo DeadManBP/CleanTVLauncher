@@ -108,6 +108,35 @@ class AppUpdateManagerTest {
     @Test
     fun `extracts versionCode from body or v2 tag`() {
         assertEquals(146L, AppUpdateManager.extractVersionCode("v2.1.146", ""))
+        assertEquals(155L, AppUpdateManager.extractVersionCode("v3.0.155", ""))
+
+        val v3ReleaseJson = """
+            [
+              {
+                "tag_name": "v3.0.155",
+                "name": "Clean TV 3.0 Build 155",
+                "draft": false,
+                "prerelease": false,
+                "body": "Automated CleanTV 3.0 signed build (versionCode 155, versionName 3.0.155).",
+                "assets": [
+                  {
+                    "name": "CleanTV-2.0-release-signed.apk",
+                    "size": 910200,
+                    "browser_download_url": "https://github.com/DeadManBP/CleanTVLauncher/releases/download/v3.0.155/CleanTV-2.0-release-signed.apk"
+                  }
+                ]
+              }
+            ]
+        """.trimIndent()
+        val v3Result = AppUpdateManager.findLatestUpdateFromJson(
+            releasesJson = v3ReleaseJson,
+            installedCode = 154L,
+            isDevFlavor = false
+        )
+        assertTrue(v3Result is UpdateCheckResult.UpdateAvailable)
+        val v3Available = (v3Result as UpdateCheckResult.UpdateAvailable).release
+        assertEquals(155L, v3Available.versionCode)
+        assertEquals("CleanTV-2.0-release-signed.apk", v3Available.assetName)
         assertEquals(155L, AppUpdateManager.extractVersionCode("custom-tag", "Release build versionCode: 155"))
         assertNull(AppUpdateManager.extractVersionCode("v69", "CleanTV v1"))
 

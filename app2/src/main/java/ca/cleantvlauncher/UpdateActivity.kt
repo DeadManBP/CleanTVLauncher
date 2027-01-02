@@ -89,7 +89,7 @@ class UpdateActivity : Activity() {
             setPadding(0, dp(3), 0, dp(2))
         })
         side.addView(TextView(this).apply {
-            text = "Download and install signed CleanTV 2.0 updates directly on your TV."
+            text = "Download and install signed CleanTV 3.0 updates directly on your TV."
             textSize = 13f
             setTextColor(CleanTVTheme.textSecondary)
             setPadding(0, 0, 0, dp(14))
@@ -375,7 +375,7 @@ class UpdateActivity : Activity() {
         cancelled.set(false)
         state = UiState.CHECKING
         availableRelease = null
-        statusDetail = "Checking GitHub Releases for CleanTV 2.0…"
+        statusDetail = "Checking GitHub Releases for CleanTV 3.0…"
         renderState()
         Thread {
             val result = AppUpdateManager.checkForUpdate(this)
@@ -396,7 +396,7 @@ class UpdateActivity : Activity() {
                         statusDetail = if (result.latest != null) {
                             "CleanTV is up to date (Build ${result.installedCode} · latest ${result.latest.tagName})."
                         } else {
-                            "No newer CleanTV 2.0 releases published yet (installed Build ${result.installedCode})."
+                            "No newer CleanTV 3.0 releases published yet (installed Build ${result.installedCode})."
                         }
                     }
                     is UpdateCheckResult.Error -> {
