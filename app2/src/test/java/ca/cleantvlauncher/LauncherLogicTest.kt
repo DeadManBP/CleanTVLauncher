@@ -265,6 +265,31 @@ class LauncherLogicTest {
         )
     }
 
+    @Test
+    fun `wallpaper discovery filters extensions, labels downloads, and deduplicates newest first`() {
+        assertTrue(WallpaperDiscoveryPolicy.isSupportedImageName("living-room.JPG"))
+        assertTrue(WallpaperDiscoveryPolicy.isSupportedImageName("backdrop.webp"))
+        assertFalse(WallpaperDiscoveryPolicy.isSupportedImageName(".trashed-wallpaper.jpg"))
+        assertFalse(WallpaperDiscoveryPolicy.isSupportedImageName("movie.mkv"))
+        assertTrue(WallpaperDiscoveryPolicy.isSupportedImageMimeOrName("image/png", "wall"))
+        assertTrue(WallpaperDiscoveryPolicy.isSupportedImageMimeOrName("application/octet-stream", "wall.jpeg"))
+
+        assertEquals("DOWNLOADS", WallpaperDiscoveryPolicy.sourceLabelForPath("/storage/emulated/0/Download/wall.jpg"))
+        assertEquals("DOWNLOADS", WallpaperDiscoveryPolicy.sourceLabelForPath("/storage/emulated/0/SendFilesToTV/img.png"))
+        assertEquals("USB", WallpaperDiscoveryPolicy.sourceLabelForPath("/storage/1234-ABCD/bg.jpg"))
+
+        val merged = WallpaperDiscoveryPolicy.mergeAndSort(
+            listOf(
+                DiscoveredWallpaper("file:///storage/emulated/0/Download/a.jpg", "a.jpg", "DOWNLOADS", 100L, "/storage/emulated/0/download/a.jpg"),
+                DiscoveredWallpaper("content://media/external/images/media/12", "a.jpg", "DOWNLOADS", 200L, "/storage/emulated/0/download/a.jpg"),
+                DiscoveredWallpaper("file:///storage/emulated/0/Pictures/b.png", "b.png", "PICTURES", 300L, "/storage/emulated/0/pictures/b.png")
+            )
+        )
+        assertEquals(2, merged.size)
+        assertEquals("b.png", merged[0].displayName)
+        assertEquals("content://media/external/images/media/12", merged[1].uriString)
+    }
+
     private fun fakePrefs(): SharedPreferences {
         val data = HashMap<String, Any?>()
         val editor = Proxy.newProxyInstance(

@@ -218,6 +218,82 @@ object HomeNavigationPolicy {
     }
 }
 
+data class DiscoveredWallpaper(
+    val uriString: String,
+    val displayName: String,
+    val sourceLabel: String,
+    val modifiedEpochSec: Long,
+    val dedupKey: String
+)
+
+/** Normalizes, filters, deduplicates, and sorts discovered images across Downloads, Pictures, USB, and MediaStore. */
+object WallpaperDiscoveryPolicy {
+    private val supportedExtensions = setOf("jpg", "jpeg", "png", "webp", "bmp", "heic", "heif", "gif")
+
+    fun isSupportedImageName(name: String?): Boolean {
+        if (name.isNullOrBlank()) return false
+        val trimmed = name.trim()
+        if (trimmed.startsWith(".")) return false
+        val ext = trimmed.substringAfterLast('.', "").lowercase(Locale.ROOT)
+        return ext in supportedExtensions
+    }
+
+    fun isSupportedImageMimeOrName(mimeType: String?, name: String?): Boolean {
+        if (!name.isNullOrBlank() && name.trim().startsWith(".")) return false
+        val mime = mimeType?.lowercase(Locale.ROOT).orEmpty()
+        if (mime.startsWith("image/")) return true
+        return isSupportedImageName(name)
+    }
+
+    fun isIgnoredDirectoryName(dirName: String?): Boolean {
+        if (dirName.isNullOrBlank()) return true
+        val lower = dirName.trim().lowercase(Locale.ROOT)
+        return lower.startsWith(".") || lower == "android" || lower == "thumbnails"
+    }
+
+    fun sourceLabelForPath(pathOrRelative: String?): String {
+        val normalized = pathOrRelative?.replace('\\', '/')?.lowercase(Locale.ROOT).orEmpty()
+        return when {
+            normalized.contains("/download") || normalized.startsWith("download") -> "DOWNLOADS"
+            normalized.contains("sendfilestotv") -> "DOWNLOADS"
+            normalized.contains("/pictures") || normalized.startsWith("pictures") -> "PICTURES"
+            normalized.contains("/dcim") || normalized.startsWith("dcim") -> "CAMERA"
+            normalized.startsWith("/storage/") && !normalized.startsWith("/storage/emulated/") -> "USB"
+            else -> "GALLERY"
+        }
+    }
+
+    fun canonicalDedupKey(filePath: String?, relativePath: String?, displayName: String, fallbackUri: String): String {
+        val cleanedFile = filePath?.trim()?.takeIf { it.isNotEmpty() }
+        if (cleanedFile != null) {
+            return cleanedFile.lowercase(Locale.ROOT)
+        }
+        val rel = relativePath?.trim()?.trim('/')?.lowercase(Locale.ROOT).orEmpty()
+        val nameLower = displayName.trim().lowercase(Locale.ROOT)
+        return if (rel.isNotEmpty() && nameLower.isNotEmpty()) {
+            "$rel/$nameLower"
+        } else if (nameLower.isNotEmpty()) {
+            "name:$nameLower"
+        } else {
+            fallbackUri
+        }
+    }
+
+    fun mergeAndSort(items: List<DiscoveredWallpaper>): List<DiscoveredWallpaper> {
+        val byKey = LinkedHashMap<String, DiscoveredWallpaper>()
+        for (item in items) {
+            val existing = byKey[item.dedupKey]
+            if (existing == null || item.modifiedEpochSec > existing.modifiedEpochSec) {
+                byKey[item.dedupKey] = item
+            }
+        }
+        return byKey.values.sortedWith(
+            compareByDescending<DiscoveredWallpaper> { it.modifiedEpochSec }
+                .thenBy { it.displayName.lowercase(Locale.ROOT) }
+        )
+    }
+}
+
 
 enum class ConnectivityLevel {
     ONLINE,
