@@ -89,7 +89,6 @@ object AppActionsDialog {
             fun addAction(
                 key: String,
                 title: String,
-                subtitle: String,
                 badge: String? = null,
                 active: Boolean = false,
                 onClick: () -> Unit
@@ -106,25 +105,16 @@ object AppActionsDialog {
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT
-                    ).apply { bottomMargin = dp(activity, 8) }
+                    ).apply { bottomMargin = dp(activity, 7) }
                 }
 
-                val textCol = LinearLayout(activity).apply {
-                    orientation = LinearLayout.VERTICAL
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                }
-                textCol.addView(TextView(activity).apply {
+                card.addView(TextView(activity).apply {
                     text = title
                     textSize = 15f
                     typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
                     setTextColor(Color.WHITE)
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 })
-                textCol.addView(TextView(activity).apply {
-                    text = subtitle
-                    textSize = 12f
-                    setTextColor(CleanTVTheme.textSecondary)
-                })
-                card.addView(textCol)
 
                 if (!badge.isNullOrBlank()) {
                     card.addView(TextView(activity).apply {
@@ -144,10 +134,7 @@ object AppActionsDialog {
 
                 card.setOnFocusChangeListener { view, focused ->
                     view.background = CleanTVTheme.cardDrawable(activity, focused = focused, radiusDp = 11, selected = active)
-                    view.animate().scaleX(if (focused) 1.02f else 1f)
-                        .scaleY(if (focused) 1.02f else 1f)
-                        .setDuration(100)
-                        .start()
+                    CleanTVTheme.animateFocusScale(view, focused, focusScale = 1.02f, durationMs = 100L)
                 }
                 CleanTVTheme.wireConfirmAction(card, onClick)
                 container.addView(card)
@@ -157,19 +144,14 @@ object AppActionsDialog {
             val isHidden = app.packageName in loadHiddenPackages(activity)
             val category = AppCategoryClassifier.categoryFor(activity, app)
 
-            addAction(
-                "launch",
-                "Open ${app.label}",
-                "Launch app now"
-            ) {
+            addAction("launch", "Open ${app.label}") {
                 dialog.dismiss()
                 onLaunch()
             }
 
             addAction(
                 "pin",
-                if (isPinned) "Remove from Home dock" else "Pin to Home dock",
-                if (isPinned) "Remove from your pinned favourites bar" else "Add this app to your Home dock",
+                if (isPinned) "Remove from dock" else "Pin to dock",
                 badge = if (isPinned) "PINNED" else null,
                 active = isPinned
             ) {
@@ -182,8 +164,7 @@ object AppActionsDialog {
 
             addAction(
                 "category",
-                "Drawer category",
-                "Cycle Media, Games, or Tools filter tab",
+                "Category",
                 badge = category.name,
                 active = AppCategoryClassifier.hasManualOverride(activity, app.packageName)
             ) {
@@ -200,8 +181,7 @@ object AppActionsDialog {
             addAction(
                 "hide",
                 if (isHidden) "Show in All Apps" else "Hide from All Apps",
-                if (isHidden) "Make visible in the App Drawer again" else "Hide from the App Drawer without uninstalling",
-                badge = if (isHidden) "HIDDEN" else "VISIBLE",
+                badge = if (isHidden) "HIDDEN" else null,
                 active = isHidden
             ) {
                 val hidden = loadHiddenPackages(activity).toMutableSet()
@@ -211,11 +191,7 @@ object AppActionsDialog {
                 rebuild("hide")
             }
 
-            addAction(
-                "app-info",
-                "Android App Info",
-                "Force stop, clear cache, or uninstall in Android TV Settings"
-            ) {
+            addAction("app-info", "App info") {
                 dialog.dismiss()
                 try {
                     activity.startActivity(

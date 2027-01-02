@@ -14,31 +14,25 @@
         android:id="@+id/favourites_kicker"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:fontFamily="sans-serif-medium"
-        android:letterSpacing="0.16"
-        android:text="CLEANTV  /  DOCK FAVOURITES"
-        android:textColor="#DC384A"
-        android:textSize="12sp"
+        android:visibility="gone" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:fontFamily="sans-serif-condensed"
+        android:text="Favourites"
+        android:textColor="#FFFFFF"
+        android:textSize="32sp"
         android:textStyle="bold" />
 
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="2dp"
-        android:fontFamily="sans-serif-condensed"
-        android:text="Favourites"
-        android:textColor="#FFFFFF"
-        android:textSize="34sp"
-        android:textStyle="bold" />
-
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="3dp"
-        android:layout_marginBottom="14dp"
-        android:text="Press OK on ★ to pin or remove an app. Use ▲ ▼ to set the dock order."
+        android:layout_marginBottom="12dp"
+        android:text="Pin apps and set dock order"
         android:textColor="#A8B3C4"
-        android:textSize="14sp" />
+        android:textSize="13sp" />
 
     <ca.cleantvlauncher.TopFadeScrollView
         android:layout_width="match_parent"

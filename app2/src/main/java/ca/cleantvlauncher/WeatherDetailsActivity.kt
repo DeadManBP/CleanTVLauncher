@@ -26,7 +26,7 @@ class WeatherDetailsActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-        window.setDimAmount(0.58f)
+        window.setDimAmount(0.46f)
         window.setBackgroundDrawableResource(android.R.color.transparent)
         CleanTVTheme.applyPanelTransition(this)
         val scrim = FrameLayout(this).apply {
@@ -41,21 +41,16 @@ class WeatherDetailsActivity : Activity() {
             clipChildren = false
             clipToPadding = false
             isClickable = true
-            setPadding(dp(26), dp(26), dp(26), dp(22))
-            background = CleanTVTheme.overlaySheetDrawable(this@WeatherDetailsActivity, leftCornerDp = 22, alphaPercent = 96)
+            setPadding(dp(26), dp(24), dp(26), dp(20))
+            background = CleanTVTheme.overlaySheetDrawable(this@WeatherDetailsActivity, leftCornerDp = 22, alphaPercent = 94)
             elevation = dp(18).toFloat()
         }
-        side.addView(label("CLEANTV  /  WEATHER", CleanTVTheme.accentColor(this), 11f, true).apply {
-            letterSpacing = 0.16f
+        side.addView(label("Brockville", CleanTVTheme.textPrimary, 30f, true))
+        side.addView(label("Environment Canada", CleanTVTheme.textMuted, 12f, false).apply {
+            setPadding(0, dp(2), 0, 0)
         })
-        side.addView(label("Brockville", CleanTVTheme.textPrimary, 30f, true).apply {
-            setPadding(0, dp(3), 0, dp(2))
-        })
-        side.addView(label("ENVIRONMENT AND CLIMATE CHANGE CANADA", CleanTVTheme.textMuted, 10f, true).apply {
-            letterSpacing = 0.10f
-        })
-        status = label("Loading latest conditions…", CleanTVTheme.textSecondary, 12f, false)
-        status.setPadding(0, dp(10), 0, dp(10))
+        status = label("Loading conditions…", CleanTVTheme.textSecondary, 12f, false)
+        status.setPadding(0, dp(8), 0, dp(10))
         side.addView(status)
 
         refreshCard = LinearLayout(this).apply {

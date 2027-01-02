@@ -31,6 +31,182 @@ object KeepAwakePolicy {
     }
 }
 
+enum class HomeLayoutMode(val prefValue: String, val badgeLabel: String) {
+    BOTTOM_BAR("bottom_bar", "BOTTOM BAR"),
+    SIDE_RAIL("side_rail", "SIDE RAIL");
+
+    companion object {
+        fun fromPref(value: String?): HomeLayoutMode =
+            values().firstOrNull { it.prefValue == value } ?: BOTTOM_BAR
+    }
+}
+
+enum class QuickStripMode(val prefValue: String, val badgeLabel: String) {
+    AUTO("auto", "AUTO"),
+    ON("on", "ALWAYS ON"),
+    OFF("off", "OFF");
+
+    fun shouldShow(layout: HomeLayoutMode): Boolean = when (this) {
+        AUTO -> layout == HomeLayoutMode.SIDE_RAIL
+        ON -> true
+        OFF -> false
+    }
+
+    companion object {
+        fun fromPref(value: String?): QuickStripMode =
+            values().firstOrNull { it.prefValue == value } ?: AUTO
+    }
+}
+
+enum class HeroStyle(val prefValue: String, val badgeLabel: String) {
+    EDITORIAL("editorial", "EDITORIAL"),
+    COMPACT_CARD("card", "COMPACT"),
+    HIDDEN("hidden", "HIDDEN");
+
+    companion object {
+        fun fromPref(value: String?, legacyHeroVisible: Boolean = true): HeroStyle {
+            if (!legacyHeroVisible && value == null) return HIDDEN
+            return values().firstOrNull { it.prefValue == value } ?: EDITORIAL
+        }
+    }
+}
+
+enum class HomeNavTab(val label: String) {
+    HOME("Home"),
+    LIVE_TV("Live TV"),
+    MOVIES("Movies"),
+    SERIES("Series"),
+    FAVOURITES("Favourites"),
+    APPS("Apps"),
+    CONTROL_CENTER("Control Center"),
+    SETTINGS("Settings")
+}
+
+data class HomeTabFilterCandidate(
+    val packageName: String,
+    val label: String,
+    val category: AppCategory
+)
+
+/**
+ * Pure-JVM matcher backing the Home navigation tabs (Live TV / Movies / Series / Favourites)
+ * plus concise tvOS-style hero metadata without hardcoding unavailable private Watch Next feeds.
+ */
+object HomeNavigationPolicy {
+    private val liveTvKeywords = listOf(
+        "tivimate", "iptv", "livetv", "live tv", "channels", "pluto", "playtv",
+        "hdhomerun", "xtream", "perfectplayer", "televizo", "sparkle", "ott", "kodi"
+    )
+    private val movieStreamKeywords = listOf(
+        "netflix", "primevideo", "amazonvideo", "prime video", "disney", "plex",
+        "stremio", "crave", "tubi", "paramount", "appletv", "apple tv", "fandango",
+        "crunchyroll", "youtube", "kodi", "jellyfin", "emby", "syncler"
+    )
+    private val seriesStreamKeywords = listOf(
+        "netflix", "plex", "stremio", "disney", "primevideo", "amazonvideo",
+        "prime video", "crave", "paramount", "crunchyroll", "tivimate", "iptv",
+        "kodi", "jellyfin", "emby", "youtube", "globaltv", "cbc", "ctv"
+    )
+
+    fun tabsFor(mode: HomeLayoutMode): List<HomeNavTab> = when (mode) {
+        HomeLayoutMode.BOTTOM_BAR -> listOf(
+            HomeNavTab.HOME,
+            HomeNavTab.LIVE_TV,
+            HomeNavTab.MOVIES,
+            HomeNavTab.SERIES,
+            HomeNavTab.FAVOURITES,
+            HomeNavTab.CONTROL_CENTER
+        )
+        HomeLayoutMode.SIDE_RAIL -> listOf(
+            HomeNavTab.HOME,
+            HomeNavTab.LIVE_TV,
+            HomeNavTab.MOVIES,
+            HomeNavTab.SERIES,
+            HomeNavTab.APPS,
+            HomeNavTab.SETTINGS
+        )
+    }
+
+    fun filterAppsForTab(
+        tab: HomeNavTab,
+        allApps: List<HomeTabFilterCandidate>,
+        favouritePackages: List<String>
+    ): List<HomeTabFilterCandidate> {
+        val byPkg = allApps.associateBy { it.packageName }
+        return when (tab) {
+            HomeNavTab.HOME -> favouritePackages.mapNotNull { byPkg[it] }
+            HomeNavTab.FAVOURITES -> favouritePackages.mapNotNull { byPkg[it] }
+            HomeNavTab.LIVE_TV -> {
+                val matches = allApps.filter { app ->
+                    val haystack = "${app.label} ${app.packageName}".lowercase(Locale.ROOT)
+                    liveTvKeywords.any { haystack.contains(it) } ||
+                        app.packageName == "ca.cleantvlauncher.xbox-input"
+                }
+                if (matches.isNotEmpty()) matches else allApps.filter { it.category == AppCategory.MEDIA }
+            }
+            HomeNavTab.MOVIES -> {
+                val matches = allApps.filter { app ->
+                    val haystack = "${app.label} ${app.packageName}".lowercase(Locale.ROOT)
+                    movieStreamKeywords.any { haystack.contains(it) } || app.category == AppCategory.MEDIA
+                }
+                matches.sortedBy { app ->
+                    val haystack = "${app.label} ${app.packageName}".lowercase(Locale.ROOT)
+                    val idx = movieStreamKeywords.indexOfFirst { haystack.contains(it) }
+                    if (idx >= 0) idx else 999
+                }
+            }
+            HomeNavTab.SERIES -> {
+                val matches = allApps.filter { app ->
+                    val haystack = "${app.label} ${app.packageName}".lowercase(Locale.ROOT)
+                    seriesStreamKeywords.any { haystack.contains(it) } || app.category == AppCategory.MEDIA
+                }
+                matches.sortedBy { app ->
+                    val haystack = "${app.label} ${app.packageName}".lowercase(Locale.ROOT)
+                    val idx = seriesStreamKeywords.indexOfFirst { haystack.contains(it) }
+                    if (idx >= 0) idx else 999
+                }
+            }
+            HomeNavTab.APPS, HomeNavTab.CONTROL_CENTER, HomeNavTab.SETTINGS -> allApps
+        }
+    }
+
+    fun heroKickerAndSubtitle(
+        packageName: String,
+        label: String,
+        category: AppCategory,
+        isPinned: Boolean
+    ): Pair<String, String> {
+        val lower = "$label $packageName".lowercase(Locale.ROOT)
+        return when {
+            packageName == "ca.cleantvlauncher.xbox-input" ->
+                "ACTIVE INPUT" to "HDMI 1  •  Console & Games"
+            packageName == "ca.cleantvlauncher.weather" ->
+                "WEATHER" to "Forecast & Conditions  •  Brockville"
+            packageName == "ca.cleantvlauncher.drawer" ->
+                "APP LIBRARY" to "All Installed TV Apps"
+            packageName == "ca.cleantvlauncher.control-center" ->
+                "QUICK MENU" to "Display  •  Audio  •  Inputs"
+            packageName == "com.android.tv.settings" ->
+                "LAUNCHER" to "Layout  •  Wallpaper  •  Updates"
+            packageName == "ca.cleantvlauncher.favourites" ->
+                "DOCK" to "Pin & Arrange Favourites"
+            liveTvKeywords.any { lower.contains(it) } ->
+                "FEATURED APP" to "Live TV  •  Channels  •  Streams"
+            lower.contains("spotify") || lower.contains("music") ->
+                "FEATURED APP" to "Music  •  Podcasts  •  Audio"
+            lower.contains("youtube") ->
+                "FEATURED APP" to "Videos  •  Live Streams"
+            category == AppCategory.MEDIA ->
+                (if (isPinned) "FEATURED APP" else "MEDIA APP") to "Movies  •  Series  •  Streaming"
+            category == AppCategory.GAMES ->
+                (if (isPinned) "FEATURED APP" else "GAMING") to "Games & Interactive"
+            else ->
+                (if (isPinned) "PINNED UTILITY" else "UTILITY") to "TV Tool & System"
+        }
+    }
+}
+
+
 enum class ConnectivityLevel {
     ONLINE,
     NO_INTERNET,

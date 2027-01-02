@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.media.AudioManager
 import android.media.tv.TvContract
 import android.media.tv.TvInputManager
@@ -13,28 +14,31 @@ import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 
-/** Right-side translucent quick panel. The launcher remains visible behind it. */
+/**
+ * Compact bottom-right frosted quick-menu card matching tvOS minimalism
+ * and the mockup control menu (wallpaper, inputs, display, sound, network, updates, sleep).
+ */
 class ControlCenterActivity : Activity() {
 
-    private var networkStatusView: TextView? = null
-    private var volumeStatusView: TextView? = null
-    private var brightnessStatusView: TextView? = null
+    private var networkBadgeView: TextView? = null
+    private var volumeBadgeView: TextView? = null
     private var audioManager: AudioManager? = null
     private var lastActionAt = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-        window.setDimAmount(0.58f)
+        window.setDimAmount(0.36f)
         window.setBackgroundDrawableResource(android.R.color.transparent)
 
         val scrim = FrameLayout(this).apply {
@@ -44,144 +48,125 @@ class ControlCenterActivity : Activity() {
             isClickable = true
             setOnClickListener { finish() }
         }
-        val side = LinearLayout(this).apply {
+
+        val list = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.TOP
             clipChildren = false
             clipToPadding = false
             isClickable = true
-            setPadding(dp(26), dp(26), dp(26), dp(22))
+            setPadding(dp(12), dp(12), dp(12), dp(10))
         }
-
-        side.addView(TextView(this).apply {
-            text = "CLEANTV  /  QUICK CONTROLS"
-            textSize = 11f
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            letterSpacing = 0.16f
-            setTextColor(CleanTVTheme.accentColor(this@ControlCenterActivity))
-        })
-        side.addView(TextView(this).apply {
-            text = "Control Center"
-            textSize = 30f
-            typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
-            setTextColor(CleanTVTheme.textPrimary)
-            setPadding(0, dp(3), 0, dp(2))
-        })
-        side.addView(TextView(this).apply {
-            text = "Fast access. No menu diving."
-            textSize = 13f
-            setTextColor(CleanTVTheme.textSecondary)
-            setPadding(0, 0, 0, dp(12))
-        })
-
-        networkStatusView = TextView(this).apply {
-            textSize = 12f
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(CleanTVTheme.statusOkText)
-            setPadding(dp(12), dp(9), dp(12), dp(9))
-            background = android.graphics.drawable.GradientDrawable().apply {
-                cornerRadius = dp(10).toFloat()
-                setColor(CleanTVTheme.statusOkBg)
-                setStroke(dp(1), CleanTVTheme.statusOkStroke)
-            }
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(38)).apply {
-                bottomMargin = dp(8)
-            }
-        }
-        side.addView(networkStatusView)
 
         audioManager = getSystemService(AUDIO_SERVICE) as? AudioManager
-        addSection(side, "AUDIO")
-        volumeStatusView = TextView(this).apply {
-            textSize = 12f
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(CleanTVTheme.textPrimary)
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12), 0, dp(12), 0)
-            background = CleanTVTheme.cardDrawable(this@ControlCenterActivity, focused = false, radiusDp = 10)
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(38)).apply { bottomMargin = dp(8) }
-        }
-        side.addView(volumeStatusView)
 
-        val volumeRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            clipChildren = false
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)).apply { bottomMargin = dp(8) }
+        val firstItem = menuRow(R.drawable.ic_cc_wallpaper, "Change Wallpaper") {
+            launchActivityDebounced(Intent(this, WallpaperBrowserActivity::class.java))
         }
-        volumeRow.addView(volumeButton("VOL −") { adjustVolume(-1) }, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(6) })
-        volumeRow.addView(volumeButton("MUTE") { toggleMute() }, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(6) })
-        volumeRow.addView(volumeButton("VOL +") { adjustVolume(1) }, LinearLayout.LayoutParams(0, dp(44), 1f))
-        side.addView(volumeRow)
+        list.addView(firstItem)
 
-        addSection(side, "DISPLAY")
-        brightnessStatusView = TextView(this).apply {
-            textSize = 12f
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(CleanTVTheme.textSecondary)
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12), 0, dp(12), 0)
-            background = CleanTVTheme.cardDrawable(this@ControlCenterActivity, focused = false, radiusDp = 10)
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(38)).apply { bottomMargin = dp(8) }
-        }
-        brightnessStatusView?.text = "PANEL BRIGHTNESS  ·  TV PICTURE SETTINGS"
-        side.addView(brightnessStatusView)
-        side.addView(actionButton("Display Settings", "Open the TV picture and display menu") { openSettings(Settings.ACTION_DISPLAY_SETTINGS) })
-
-        addSection(side, "INPUT")
-        val xboxButton = actionButton("Xbox  /  HDMI 1", "Switch directly to the Xbox input") {
+        list.addView(menuRow(R.drawable.ic_nav_livetv, "Xbox  ·  HDMI 1") {
             launchXbox()
-        }
-        side.addView(xboxButton)
-        addAvailableTvInputs(side)
+        })
+        addExtraTvInputs(list)
 
-        addSection(side, "TV CONTROLS")
-        side.addView(actionButton("Wi-Fi & Network", "Manage Wi-Fi network connection") {
-            openSettings(Settings.ACTION_WIFI_SETTINGS)
-        })
-        side.addView(actionButton("Bluetooth", "Pair or manage remotes, soundbars, and headphones") {
-            openSettings(Settings.ACTION_BLUETOOTH_SETTINGS)
-        })
-        side.addView(actionButton("Picture", "Display and picture settings") {
+        list.addView(menuRow(R.drawable.ic_cc_picture, "Picture Settings") {
             openSettings(Settings.ACTION_DISPLAY_SETTINGS)
         })
-        side.addView(actionButton("Sound", "Audio output and sound settings") {
+
+        val (soundRow, soundPill) = menuRowWithBadge(R.drawable.ic_cc_sound, "Sound Settings", "--") {
             openSettings(Settings.ACTION_SOUND_SETTINGS)
+        }
+        volumeBadgeView = soundPill
+        list.addView(soundRow)
+
+        val volumeStrip = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            clipChildren = false
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(34)
+            ).apply {
+                marginStart = dp(6)
+                marginEnd = dp(6)
+                bottomMargin = dp(6)
+            }
+        }
+        volumeStrip.addView(volumeBtn("VOL −") { adjustVolume(-1) }, LinearLayout.LayoutParams(0, -1, 1f).apply { marginEnd = dp(5) })
+        volumeStrip.addView(volumeBtn("MUTE") { toggleMute() }, LinearLayout.LayoutParams(0, -1, 1f).apply { marginEnd = dp(5) })
+        volumeStrip.addView(volumeBtn("VOL +") { adjustVolume(1) }, LinearLayout.LayoutParams(0, -1, 1f))
+        list.addView(volumeStrip)
+
+        val (netRow, netPill) = menuRowWithBadge(R.drawable.ic_cc_network, "Network Info", "CHECK") {
+            openSettings(Settings.ACTION_WIFI_SETTINGS)
+        }
+        networkBadgeView = netPill
+        list.addView(netRow)
+
+        list.addView(menuRow(R.drawable.ic_settings_tile, "CleanTV Settings") {
+            launchActivityDebounced(Intent(this, CleanTVSettingsActivity::class.java))
         })
 
-        addSection(side, "SYSTEM")
-        side.addView(actionButton("Check for CleanTV Updates", "Download and install signed 2.0 updates on TV") {
+        val (updateRow, _) = menuRowWithBadge(
+            R.drawable.ic_nav_apps,
+            "Updates",
+            "B${CleanTVTheme.installedVersionCode(this)}"
+        ) {
             launchActivityDebounced(Intent(this, UpdateActivity::class.java))
-        })
-        side.addView(actionButton("Android TV Settings", "Open the television's system settings") {
-            openSettings(Settings.ACTION_SETTINGS)
-        })
-        side.addView(actionButton("Device Information", "Hardware, Wi-Fi, and CleanTV version details") {
-            launchActivityDebounced(Intent(this, SystemInformationActivity::class.java))
+        }
+        list.addView(updateRow)
+
+        list.addView(menuRow(R.drawable.ic_cc_power, "Power & Sleep") {
+            try {
+                startActivity(Intent(Settings.ACTION_DREAM_SETTINGS))
+            } catch (_: Exception) {
+                openSettings(Settings.ACTION_SETTINGS)
+            }
         })
 
-        side.addView(TextView(this).apply {
-            text = "BACK  /  CLOSE"
+        list.addView(TextView(this).apply {
+            text = "Press Back to Close"
             textSize = 11f
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            letterSpacing = 0.12f
-            setTextColor(CleanTVTheme.textMuted)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setTextColor(Color.rgb(142, 152, 170))
             gravity = Gravity.CENTER
-            setPadding(0, dp(16), 0, 0)
+            setPadding(0, dp(6), 0, dp(2))
         })
 
-        val scroll = TopFadeScrollView(this).apply {
+        val scroll = TopFadeScrollView(this, Color.rgb(14, 16, 22)).apply {
             isSmoothScrollingEnabled = true
             overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
-            background = CleanTVTheme.overlaySheetDrawable(this@ControlCenterActivity, leftCornerDp = 22, alphaPercent = 96)
+            background = CleanTVTheme.floatingControlSheetDrawable(this@ControlCenterActivity)
             elevation = dp(18).toFloat()
-            addView(side, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(
+                list,
+                ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            )
         }
-        val width = minOf(dp(440), (resources.displayMetrics.widthPixels * 0.44f).toInt())
-        scrim.addView(scroll, FrameLayout.LayoutParams(width, FrameLayout.LayoutParams.MATCH_PARENT, Gravity.END))
+
+        val width = minOf(dp(298), (resources.displayMetrics.widthPixels * 0.34f).toInt())
+        val maxHeight = (resources.displayMetrics.heightPixels * 0.84f).toInt()
+        val sheetParams = FrameLayout.LayoutParams(
+            width,
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.BOTTOM or Gravity.END
+        ).apply {
+            marginEnd = dp(28)
+            bottomMargin = dp(22)
+        }
+        scroll.post {
+            if (scroll.height > maxHeight) {
+                scroll.layoutParams = (scroll.layoutParams as FrameLayout.LayoutParams).apply {
+                    height = maxHeight
+                }
+            }
+        }
+        scrim.addView(scroll, sheetParams)
         setContentView(scrim)
         CleanTVTheme.applyPanelTransition(this)
-        xboxButton.post { xboxButton.requestFocus() }
+        firstItem.post { firstItem.requestFocus() }
     }
 
     override fun onResume() {
@@ -190,49 +175,104 @@ class ControlCenterActivity : Activity() {
         refreshVolumeStatus()
     }
 
-    private fun launchActivityDebounced(intent: Intent) {
-        val now = SystemClock.uptimeMillis()
-        if (now - lastActionAt < 450L) return
-        lastActionAt = now
-        try {
-            startActivity(intent)
-        } catch (_: Exception) {
-            // Keep overlay alive if target activity cannot start.
-        }
-    }
+    private fun menuRow(iconRes: Int, title: String, action: () -> Unit): LinearLayout =
+        menuRowWithBadge(iconRes, title, null, action).first
 
-    private fun volumeButton(label: String, action: () -> Unit): TextView =
-        TextView(this).apply {
-            text = label
-            textSize = 13f
-            typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
-            gravity = Gravity.CENTER
-            setTextColor(CleanTVTheme.textPrimary)
+    private fun menuRowWithBadge(
+        iconRes: Int,
+        title: String,
+        initialBadge: String?,
+        action: () -> Unit
+    ): Pair<LinearLayout, TextView?> {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             isFocusable = true
             isFocusableInTouchMode = true
-            background = CleanTVTheme.cardDrawable(this@ControlCenterActivity, focused = false, radiusDp = 10)
-            setOnFocusChangeListener { view, focused ->
-                view.background = CleanTVTheme.cardDrawable(this@ControlCenterActivity, focused = focused, radiusDp = 10)
-                CleanTVTheme.animateFocusScale(view, focused, focusScale = 1.04f, durationMs = 120L)
+            isClickable = true
+            setPadding(dp(12), dp(9), dp(12), dp(9))
+            background = CleanTVTheme.sideNavItemDrawable(this@ControlCenterActivity, focused = false, active = false)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(3) }
+        }
+        row.addView(ImageView(this).apply {
+            setImageResource(iconRes)
+            setColorFilter(Color.rgb(225, 232, 242))
+            layoutParams = LinearLayout.LayoutParams(dp(18), dp(18)).apply {
+                marginEnd = dp(12)
             }
-            CleanTVTheme.wireConfirmAction(this) { action() }
+        })
+        row.addView(TextView(this).apply {
+            text = title
+            textSize = 13f
+            typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+            setTextColor(CleanTVTheme.textPrimary)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+
+        var badgeView: TextView? = null
+        if (initialBadge != null) {
+            badgeView = TextView(this).apply {
+                text = initialBadge
+                textSize = 10f
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                setTextColor(CleanTVTheme.textSecondary)
+                setPadding(dp(8), dp(2), dp(8), dp(2))
+                background = CleanTVTheme.badgeDrawable(this@ControlCenterActivity, active = false, radiusDp = 7)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginStart = dp(8) }
+            }
+            row.addView(badgeView)
+        }
+
+        row.setOnFocusChangeListener { view, focused ->
+            view.background = CleanTVTheme.sideNavItemDrawable(
+                this@ControlCenterActivity,
+                focused = focused,
+                active = false
+            )
+            CleanTVTheme.animateFocusScale(view, focused, focusScale = 1.03f, durationMs = 110L)
+        }
+        CleanTVTheme.wireConfirmAction(row, action)
+        return row to badgeView
+    }
+
+    private fun volumeBtn(label: String, action: () -> Unit): TextView =
+        TextView(this).apply {
+            text = label
+            textSize = 10f
+            typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(218, 226, 238))
+            isFocusable = true
+            isFocusableInTouchMode = true
+            background = CleanTVTheme.cardDrawable(this@ControlCenterActivity, focused = false, radiusDp = 8)
+            setOnFocusChangeListener { view, focused ->
+                view.background = CleanTVTheme.cardDrawable(this@ControlCenterActivity, focused = focused, radiusDp = 8)
+                CleanTVTheme.animateFocusScale(view, focused, focusScale = 1.04f, durationMs = 100L)
+            }
+            CleanTVTheme.wireConfirmAction(this, action)
         }
 
     private fun adjustVolume(direction: Int) {
         val manager = audioManager ?: return
         try {
             if (manager.isVolumeFixed) {
-                volumeStatusView?.text = "VOLUME IS CONTROLLED BY THE TV"
+                volumeBadgeView?.text = "TV REMOTE"
                 return
             }
             val current = manager.getStreamVolume(AudioManager.STREAM_MUSIC)
             val maximum = manager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
             manager.setStreamVolume(AudioManager.STREAM_MUSIC, (current + direction).coerceIn(0, maximum), AudioManager.FLAG_SHOW_UI)
             refreshVolumeStatus()
-        } catch (_: SecurityException) {
-            volumeStatusView?.text = "USE THE TV REMOTE TO CHANGE VOLUME"
         } catch (_: Exception) {
-            volumeStatusView?.text = "VOLUME CONTROL NOT AVAILABLE"
+            volumeBadgeView?.text = "TV REMOTE"
         }
     }
 
@@ -240,7 +280,7 @@ class ControlCenterActivity : Activity() {
         val manager = audioManager ?: return
         try {
             if (manager.isVolumeFixed) {
-                volumeStatusView?.text = "MUTE IS CONTROLLED BY THE TV"
+                volumeBadgeView?.text = "TV REMOTE"
                 return
             }
             val current = manager.getStreamVolume(AudioManager.STREAM_MUSIC)
@@ -248,22 +288,19 @@ class ControlCenterActivity : Activity() {
             val target = if (current > 0) 0 else (maximum / 2).coerceAtLeast(1)
             manager.setStreamVolume(AudioManager.STREAM_MUSIC, target, AudioManager.FLAG_SHOW_UI)
             refreshVolumeStatus()
-        } catch (_: SecurityException) {
-            volumeStatusView?.text = "MUTE IS CONTROLLED BY THE TV"
         } catch (_: Exception) {
-            volumeStatusView?.text = "MUTE CONTROL NOT AVAILABLE"
+            volumeBadgeView?.text = "TV REMOTE"
         }
     }
 
     private fun refreshVolumeStatus() {
         val manager = audioManager ?: return
-        volumeStatusView?.text = try {
+        volumeBadgeView?.text = try {
             val current = manager.getStreamVolume(AudioManager.STREAM_MUSIC)
             val maximum = manager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-            if (manager.isVolumeFixed) "TV VOLUME  ·  CONTROLLED BY TV REMOTE"
-            else "SYSTEM VOLUME  ·  $current / $maximum  (${current * 100 / maximum}%)"
+            if (manager.isVolumeFixed) "TV" else "${current * 100 / maximum}%"
         } catch (_: Exception) {
-            "SYSTEM VOLUME  ·  STATUS UNAVAILABLE"
+            "--"
         }
     }
 
@@ -278,9 +315,8 @@ class ControlCenterActivity : Activity() {
                     capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
                 val kind = when {
                     capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true -> "WI-FI"
-                    capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true -> "ETHERNET"
-                    capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true -> "MOBILE DATA"
-                    else -> "NETWORK"
+                    capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true -> "LAN"
+                    else -> "NET"
                 }
                 Triple(isConnected, validated, kind)
             } else {
@@ -292,68 +328,22 @@ class ControlCenterActivity : Activity() {
             Triple(false, false, "WI-FI")
         }
 
-        networkStatusView?.apply {
+        networkBadgeView?.apply {
             text = when {
-                hasInternet -> "●  ONLINE  ·  $transport"
-                connected -> "●  $transport CONNECTED  ·  NO INTERNET"
-                else -> "●  OFFLINE  ·  WI-FI DISCONNECTED"
+                hasInternet -> "● $transport"
+                connected -> "NO NET"
+                else -> "OFFLINE"
             }
             setTextColor(if (hasInternet) CleanTVTheme.statusOkText else CleanTVTheme.statusWarnText)
-            background = android.graphics.drawable.GradientDrawable().apply {
-                cornerRadius = dp(10).toFloat()
+            background = GradientDrawable().apply {
+                cornerRadius = dp(7).toFloat()
                 setColor(if (hasInternet) CleanTVTheme.statusOkBg else CleanTVTheme.statusWarnBg)
                 setStroke(dp(1), if (hasInternet) CleanTVTheme.statusOkStroke else CleanTVTheme.statusWarnStroke)
             }
         }
     }
 
-    private fun addSection(root: LinearLayout, title: String) {
-        root.addView(TextView(this).apply {
-            text = title
-            textSize = 11f
-            typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
-            letterSpacing = 0.16f
-            setTextColor(CleanTVTheme.accentColor(this@ControlCenterActivity))
-            setPadding(0, dp(10), 0, dp(6))
-        })
-    }
-
-    private fun actionButton(title: String, description: String, action: () -> Unit): LinearLayout {
-        val card = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(14), dp(10), dp(14), dp(10))
-            isFocusable = true
-            isFocusableInTouchMode = true
-            isClickable = true
-            background = CleanTVTheme.cardDrawable(this@ControlCenterActivity, focused = false, radiusDp = 11)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(8) }
-        }
-        card.addView(TextView(this).apply {
-            text = title
-            textSize = 15f
-            typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
-            setTextColor(CleanTVTheme.textPrimary)
-        })
-        card.addView(TextView(this).apply {
-            text = description
-            textSize = 12f
-            setTextColor(CleanTVTheme.textSecondary)
-            setPadding(0, dp(2), 0, 0)
-        })
-        card.setOnFocusChangeListener { view, focused ->
-            view.background = CleanTVTheme.cardDrawable(this@ControlCenterActivity, focused = focused, radiusDp = 11)
-            CleanTVTheme.animateFocusScale(view, focused, focusScale = 1.025f, durationMs = 120L)
-            view.elevation = if (focused) dp(6).toFloat() else 0f
-        }
-        CleanTVTheme.wireConfirmAction(card, action)
-        return card
-    }
-
-    private fun addAvailableTvInputs(root: LinearLayout) {
+    private fun addExtraTvInputs(root: LinearLayout) {
         val inputs = try {
             val manager = getSystemService(TV_INPUT_SERVICE) as? TvInputManager
             manager?.tvInputList
@@ -363,22 +353,16 @@ class ControlCenterActivity : Activity() {
         } catch (_: Exception) {
             emptyList()
         }
-
-        if (inputs.isEmpty()) return
-
-        addSection(root, "AVAILABLE TV INPUTS")
         inputs.forEachIndexed { index, input ->
             val label = try {
                 input.loadLabel(this)?.toString()?.takeIf { it.isNotBlank() }
             } catch (_: Exception) {
                 null
             } ?: "TV Input ${index + 1}"
-
             if (label.contains("HDMI 1", ignoreCase = true) ||
                 label.contains("Xbox", ignoreCase = true)
             ) return@forEachIndexed
-
-            root.addView(actionButton(label, "Switch to this TV input") {
+            root.addView(menuRow(R.drawable.ic_nav_livetv, label) {
                 launchPassthroughUri(
                     TvContract.buildChannelUriForPassthroughInput(input.id),
                     input.serviceInfo?.packageName
@@ -412,6 +396,17 @@ class ControlCenterActivity : Activity() {
             finish()
         } catch (_: Exception) {
             openSettings(Settings.ACTION_SETTINGS)
+        }
+    }
+
+    private fun launchActivityDebounced(intent: Intent) {
+        val now = SystemClock.uptimeMillis()
+        if (now - lastActionAt < 450L) return
+        lastActionAt = now
+        try {
+            startActivity(intent)
+        } catch (_: Exception) {
+            // Keep overlay alive if target activity cannot start.
         }
     }
 

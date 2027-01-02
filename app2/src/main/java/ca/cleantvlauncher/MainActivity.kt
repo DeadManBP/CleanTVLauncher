@@ -31,10 +31,14 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.MediaStore
+import android.text.TextUtils
 import android.util.TypedValue
+import android.view.Gravity
 import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.RelativeLayout
@@ -50,16 +54,30 @@ import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Clean TV v2 — tvOS-style apps-only Android TV launcher.
- * Full-screen wallpaper, big clock + date top-left, weather & network stack
- * top-right, a cohesive hero card showing the focused app's art, and a
- * frosted bottom dock of favourite apps + system quick tiles.
+ * Supports both open-wallpaper bottom-bar navigation (default) and a left-rail +
+ * bottom quick-cards layout switchable from Settings, with unified Clock | Weather
+ * top-right chrome, banner-aware dock cards, and crisp D-pad navigation.
  */
 class MainActivity : Activity() {
 
+    private lateinit var homeRoot: RelativeLayout
     private lateinit var dock: LinearLayout
-    private lateinit var dockScroll: View
+    private lateinit var dockScroll: HorizontalScrollView
+    private lateinit var brandLogo: LinearLayout
+    private lateinit var brandClean: TextView
+    private lateinit var brandTv: TextView
+    private lateinit var brandSub: TextView
+    private lateinit var clockBlock: LinearLayout
+    private lateinit var clockWeatherDivider: View
     private lateinit var clock: TextView
     private lateinit var dateView: TextView
+    private lateinit var editorialScrim: View
+    private lateinit var heroEditorialPanel: LinearLayout
+    private lateinit var heroEditorialBar: View
+    private lateinit var heroEditorialKicker: TextView
+    private lateinit var heroEditorialTitle: TextView
+    private lateinit var heroEditorialSubtitle: TextView
+    private lateinit var heroOpenBtn: TextView
     private lateinit var heroBanner: ImageView
     private lateinit var heroLabel: TextView
     private lateinit var heroKicker: TextView
@@ -79,16 +97,32 @@ class MainActivity : Activity() {
     private lateinit var mediaPrevious: TextView
     private lateinit var mediaPlayPause: TextView
     private lateinit var mediaNext: TextView
+    private lateinit var sideNavRail: LinearLayout
+    private lateinit var bottomNavCapsule: HorizontalScrollView
+    private lateinit var bottomNavRow: LinearLayout
+    private lateinit var bottomStripSection: LinearLayout
+    private lateinit var bottomStripBar: View
+    private lateinit var bottomStripScroll: HorizontalScrollView
+    private lateinit var bottomStripRow: LinearLayout
 
     private var mediaSessionManager: MediaSessionManager? = null
     private var activeMediaController: MediaController? = null
+    private var activeNavTab: HomeNavTab = HomeNavTab.HOME
+    private var currentHeroApp: AppEntry? = null
     private var lastFocusedDockPkg: String? = null
     private var lastDockStateKey: String? = null
+    private var lastStripStateKey: String? = null
+    private var lastNavStateKey: String? = null
     private var lastWallpaperSourceKey: String? = null
     private var lastHeroAccentColor: Int? = null
     private var lastWeatherSuccessAt = 0L
+    private var latestWeatherTempDisplay: String? = null
     private var homeStarted = false
     private val wallpaperLoadGeneration = AtomicInteger(0)
+
+    private var activeNavFocusId: Int = View.NO_ID
+    private var firstDockFocusId: Int = View.NO_ID
+    private var firstStripFocusId: Int = View.NO_ID
 
     private var connectivityCallback: ConnectivityManager.NetworkCallback? = null
 
@@ -138,25 +172,30 @@ class MainActivity : Activity() {
     private fun applyClockAndDateOptions() {
         val prefs = getSharedPreferences(CleanTVTheme.PREFS_NAME, MODE_PRIVATE)
         val now = Date()
-        clock.visibility = if (prefs.getBoolean("show_clock", true)) View.VISIBLE else View.GONE
-        dateView.visibility = if (prefs.getBoolean("show_date", true)) View.VISIBLE else View.GONE
+        val showClock = prefs.getBoolean("show_clock", true)
+        val showDate = prefs.getBoolean("show_date", true)
+        clock.visibility = if (showClock) View.VISIBLE else View.GONE
+        dateView.visibility = if (showDate) View.VISIBLE else View.GONE
+        clockBlock.visibility = if (showClock || showDate) View.VISIBLE else View.GONE
+        clockWeatherDivider.visibility = if (showClock || showDate) View.VISIBLE else View.GONE
+
         val timePattern = if (prefs.getString("clock_format", "12h") == "24h") "HH:mm" else "h:mm a"
         val datePattern = when (prefs.getString("date_format", "full")) {
             "short" -> "MMM d, yyyy"
             "weekday" -> "EEE, MMM d"
-            else -> "EEEE, MMM d"
+            else -> "EEE, MMM dd"
         }
         clock.text = SimpleDateFormat(timePattern, Locale.getDefault()).format(now)
         dateView.text = SimpleDateFormat(datePattern, Locale.getDefault()).format(now)
         val clockSize = when (prefs.getString("clock_size", "standard")) {
-            "compact" -> 36f
-            "large" -> 56f
-            else -> 48f
+            "compact" -> 22f
+            "large" -> 31f
+            else -> 26f
         }
         val dateSize = when (prefs.getString("clock_size", "standard")) {
-            "compact" -> 14f
-            "large" -> 20f
-            else -> 17f
+            "compact" -> 11f
+            "large" -> 14f
+            else -> 12f
         }
         clock.setTextSize(TypedValue.COMPLEX_UNIT_SP, clockSize)
         dateView.setTextSize(TypedValue.COMPLEX_UNIT_SP, dateSize)
@@ -165,16 +204,44 @@ class MainActivity : Activity() {
     private fun applyThemeSurfaces() {
         val accent = CleanTVTheme.accentColor(this)
         val heroAccent = if (CleanTVTheme.isDynamicGlowEnabled(this)) lastHeroAccentColor else null
+
+        brandLogo.visibility = if (CleanTVTheme.isBrandLogoVisible(this)) View.VISIBLE else View.GONE
+        brandTv.setTextColor(accent)
+        brandTv.setShadowLayer(dp(8).toFloat(), 0f, 0f, ArtworkColorSampler.withAlpha(accent, 155))
+
+        editorialScrim.background = GradientDrawable(
+            GradientDrawable.Orientation.LEFT_RIGHT,
+            intArrayOf(Color.argb(180, 8, 10, 15), Color.argb(72, 8, 10, 15), Color.TRANSPARENT)
+        )
+
+        heroEditorialBar.setBackgroundColor(heroAccent ?: accent)
+        heroEditorialKicker.setTextColor(heroAccent ?: accent)
+        heroOpenBtn.background = CleanTVTheme.heroOpenPillDrawable(
+            this,
+            focused = heroOpenBtn.hasFocus(),
+            accentOverride = heroAccent
+        )
+
         heroCard.background = CleanTVTheme.glassPanelDrawable(this, radiusDp = 22, focused = false, accentOverride = heroAccent)
         heroKicker.setTextColor(heroAccent ?: accent)
         heroDot.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(heroAccent ?: accent)
         }
-        weatherWidget.background = CleanTVTheme.glassPanelDrawable(this, radiusDp = 18, focused = weatherWidget.hasFocus())
-        networkSpeed.background = CleanTVTheme.glassPanelDrawable(this, radiusDp = 14, focused = false)
-        nowPlayingPanel.background = CleanTVTheme.glassPanelDrawable(this, radiusDp = 16, focused = false)
-        dockScroll.background = CleanTVTheme.dockPillDrawable(this)
+
+        weatherWidget.background = if (weatherWidget.hasFocus()) {
+            CleanTVTheme.glassPanelDrawable(this, radiusDp = 14, focused = true)
+        } else {
+            null
+        }
+        networkSpeed.visibility = if (CleanTVTheme.isNetworkPillVisible(this)) View.VISIBLE else View.GONE
+        networkSpeed.background = CleanTVTheme.navCapsuleDrawable(this, radiusDp = 12)
+        nowPlayingPanel.background = CleanTVTheme.navCapsuleDrawable(this, radiusDp = 16)
+        dockScroll.background = CleanTVTheme.dockPillDrawable(this, radiusDp = 22)
+        sideNavRail.background = CleanTVTheme.navCapsuleDrawable(this, radiusDp = 20)
+        bottomNavCapsule.background = CleanTVTheme.navCapsuleDrawable(this, radiusDp = 23)
+        bottomStripBar.setBackgroundColor(accent)
+
         listOf(mediaPrevious, mediaPlayPause, mediaNext).forEach { control ->
             control.background = CleanTVTheme.cardDrawable(this, control.hasFocus(), radiusDp = 10)
         }
@@ -182,33 +249,57 @@ class MainActivity : Activity() {
 
     private fun applyHomeLayoutOptions() {
         val prefs = getSharedPreferences(CleanTVTheme.PREFS_NAME, MODE_PRIVATE)
-        val heroVisible = prefs.getBoolean("hero_visible", true)
-        heroCard.visibility = if (heroVisible) View.VISIBLE else View.GONE
+        val layoutMode = CleanTVTheme.homeLayoutMode(this)
+        val showStrip = CleanTVTheme.quickStripMode(this).shouldShow(layoutMode)
+        val heroStyle = CleanTVTheme.heroStyle(this)
+
+        sideNavRail.visibility = if (layoutMode == HomeLayoutMode.SIDE_RAIL) View.VISIBLE else View.GONE
+        bottomNavCapsule.visibility = if (layoutMode == HomeLayoutMode.BOTTOM_BAR) View.VISIBLE else View.GONE
+        bottomStripSection.visibility = if (showStrip) View.VISIBLE else View.GONE
+
+        heroEditorialPanel.visibility = if (heroStyle == HeroStyle.EDITORIAL) View.VISIBLE else View.GONE
+        heroCard.visibility = if (heroStyle == HeroStyle.COMPACT_CARD) View.VISIBLE else View.GONE
+
         val heroSize = prefs.getString("hero_size", "standard") ?: "standard"
         val (widthDp, heightDp) = when (heroSize) {
-            "compact" -> 310 to 144
-            "large" -> 390 to 184
-            else -> 350 to 164
+            "compact" -> 310 to 138
+            "large" -> 390 to 174
+            else -> 350 to 156
         }
         heroCard.layoutParams = (heroCard.layoutParams as RelativeLayout.LayoutParams).apply {
             width = dp(widthDp)
             height = dp(heightDp)
+            topMargin = dp(if (layoutMode == HomeLayoutMode.SIDE_RAIL) 84 else 72)
         }
         heroBanner.layoutParams = (heroBanner.layoutParams as LinearLayout.LayoutParams).apply {
-            width = dp(widthDp - 52)
+            width = dp(widthDp - 56)
             height = dp(heightDp - 78)
         }
-        nowPlayingPanel.layoutParams = (nowPlayingPanel.layoutParams as RelativeLayout.LayoutParams).apply {
-            if (heroVisible) {
-                removeRule(RelativeLayout.ALIGN_PARENT_TOP)
-                addRule(RelativeLayout.BELOW, R.id.hero_card)
-                topMargin = dp(10)
+
+        val contentStartDp = if (layoutMode == HomeLayoutMode.SIDE_RAIL) 198 else 42
+        heroEditorialPanel.layoutParams = (heroEditorialPanel.layoutParams as RelativeLayout.LayoutParams).apply {
+            marginStart = dp(contentStartDp)
+            marginEnd = dp(32)
+        }
+        dockScroll.layoutParams = (dockScroll.layoutParams as RelativeLayout.LayoutParams).apply {
+            if (layoutMode == HomeLayoutMode.SIDE_RAIL) {
+                removeRule(RelativeLayout.CENTER_HORIZONTAL)
+                addRule(RelativeLayout.ALIGN_PARENT_START)
+                marginStart = dp(196)
+                marginEnd = dp(28)
             } else {
-                removeRule(RelativeLayout.BELOW)
-                addRule(RelativeLayout.ALIGN_PARENT_TOP)
-                topMargin = dp(42)
+                removeRule(RelativeLayout.ALIGN_PARENT_START)
+                addRule(RelativeLayout.CENTER_HORIZONTAL)
+                marginStart = dp(32)
+                marginEnd = dp(32)
             }
         }
+        bottomStripSection.layoutParams = (bottomStripSection.layoutParams as RelativeLayout.LayoutParams).apply {
+            marginStart = dp(if (layoutMode == HomeLayoutMode.SIDE_RAIL) 196 else 36)
+            marginEnd = dp(28)
+        }
+
+        renderNavigationMenus(force = false)
         positionDockConsistently()
     }
 
@@ -219,22 +310,29 @@ class MainActivity : Activity() {
         initializeAppDiscovery(this)
         Thread { AppUpdateManager.clearCachedApks(applicationContext) }.start()
 
+        homeRoot = findViewById(R.id.home_root)
         dock = findViewById(R.id.app_dock)
         dockScroll = findViewById(R.id.dock_scroll)
+        brandLogo = findViewById(R.id.brand_logo)
+        brandClean = findViewById(R.id.brand_clean)
+        brandTv = findViewById(R.id.brand_tv)
+        brandSub = findViewById(R.id.brand_sub)
+        clockBlock = findViewById(R.id.clock_block)
+        clockWeatherDivider = findViewById(R.id.clock_weather_divider)
         clock = findViewById(R.id.clock)
         dateView = findViewById(R.id.date)
+        editorialScrim = findViewById(R.id.editorial_scrim)
+        heroEditorialPanel = findViewById(R.id.hero_editorial_panel)
+        heroEditorialBar = findViewById(R.id.hero_editorial_bar)
+        heroEditorialKicker = findViewById(R.id.hero_editorial_kicker)
+        heroEditorialTitle = findViewById(R.id.hero_editorial_title)
+        heroEditorialSubtitle = findViewById(R.id.hero_editorial_subtitle)
+        heroOpenBtn = findViewById(R.id.hero_open_btn)
         heroBanner = findViewById(R.id.hero_banner)
         heroLabel = findViewById(R.id.hero_label)
         heroKicker = findViewById(R.id.hero_kicker)
         heroDot = findViewById(R.id.hero_dot)
         heroCard = findViewById(R.id.hero_card)
-        CleanTVTheme.attachOutlineClip(heroCard, radiusDp = 22)
-        clock.typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
-        clock.letterSpacing = 0.015f
-        dateView.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        dateView.letterSpacing = 0.025f
-        heroLabel.typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
-        heroLabel.letterSpacing = 0.02f
         wallpaperView = findViewById(R.id.wallpaper)
         heroAmbientView = findViewById(R.id.hero_ambient)
         wallpaperDim = findViewById(R.id.wallpaper_dim)
@@ -249,6 +347,38 @@ class MainActivity : Activity() {
         mediaPrevious = findViewById(R.id.media_previous)
         mediaPlayPause = findViewById(R.id.media_play_pause)
         mediaNext = findViewById(R.id.media_next)
+        sideNavRail = findViewById(R.id.side_nav_rail)
+        bottomNavCapsule = findViewById(R.id.bottom_nav_capsule)
+        bottomNavRow = findViewById(R.id.bottom_nav_row)
+        bottomStripSection = findViewById(R.id.bottom_strip_section)
+        bottomStripBar = findViewById(R.id.bottom_strip_bar)
+        bottomStripScroll = findViewById(R.id.bottom_strip_scroll)
+        bottomStripRow = findViewById(R.id.bottom_strip_row)
+
+        CleanTVTheme.attachOutlineClip(heroCard, radiusDp = 22)
+        brandClean.typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD_ITALIC)
+        brandClean.paint.textSkewX = -0.22f
+        brandTv.typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD_ITALIC)
+        brandTv.paint.textSkewX = -0.22f
+        brandSub.typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+
+        clock.typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+        dateView.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        heroEditorialKicker.typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        heroEditorialTitle.typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+        heroEditorialSubtitle.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+        heroOpenBtn.typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        heroLabel.typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+
+        heroOpenBtn.setOnFocusChangeListener { view, focused ->
+            val accent = if (CleanTVTheme.isDynamicGlowEnabled(this)) lastHeroAccentColor else null
+            view.background = CleanTVTheme.heroOpenPillDrawable(this, focused = focused, accentOverride = accent)
+            CleanTVTheme.animateFocusScale(view, focused, focusScale = 1.07f, durationMs = 130L)
+            view.elevation = if (focused) dp(8).toFloat() else 0f
+        }
+        CleanTVTheme.wireConfirmAction(heroOpenBtn) {
+            currentHeroApp?.let { launchApp(it) }
+        }
 
         listOf(mediaPrevious, mediaPlayPause, mediaNext).forEach { control ->
             control.isFocusable = true
@@ -275,36 +405,45 @@ class MainActivity : Activity() {
         mediaSessionManager = getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager
 
         WeatherCache.load(this)?.let { cached ->
-            weatherIcon.text = cached.icon
-            weatherTemp.text = cached.temperature
-            weatherCondition.text = cached.condition
-            weatherHighLow.text = WeatherCache.staleLabel(cached.savedAt)
+            val stale = System.currentTimeMillis() - cached.savedAt > 35 * 60 * 1000L
+            applyWeatherToViews(cached, stale = stale)
         }
         weatherWidget.apply {
             isFocusable = true
             isClickable = true
+            isFocusableInTouchMode = true
             setOnFocusChangeListener { view, focused ->
-                view.background = CleanTVTheme.glassPanelDrawable(this@MainActivity, radiusDp = 18, focused = focused)
+                view.background = if (focused) {
+                    CleanTVTheme.glassPanelDrawable(this@MainActivity, radiusDp = 14, focused = true)
+                } else {
+                    null
+                }
                 CleanTVTheme.animateFocusScale(view, focused, focusScale = 1.04f, durationMs = 140L)
                 view.elevation = if (focused) dp(6).toFloat() else 0f
             }
-            isFocusableInTouchMode = true
-            CleanTVTheme.wireConfirmAction(this) {
-                val now = SystemClock.uptimeMillis()
-                if (now - lastLaunchAt >= 450L) {
-                    lastLaunchAt = now
-                    startActivity(Intent(this@MainActivity, WeatherDetailsActivity::class.java))
-                }
-            }
+            CleanTVTheme.wireConfirmAction(this) { openWeatherDetails() }
         }
 
         applyThemeSurfaces()
+        renderNavigationMenus(force = true)
         loadDock(force = true)
+        loadBottomStrip(force = true)
         loadWallpaperIfNeeded()
         applyHomeLayoutOptions()
-        positionDockConsistently()
         registerWifiRecoveryCallback()
         clockHandler.post(weatherTick)
+    }
+
+    private fun openWeatherDetails() {
+        val now = SystemClock.uptimeMillis()
+        if (now - lastLaunchAt >= 450L) {
+            lastLaunchAt = now
+            try {
+                startActivity(Intent(this@MainActivity, WeatherDetailsActivity::class.java))
+            } catch (_: Exception) {
+                // Keep home alive if weather activity cannot open.
+            }
+        }
     }
 
     /** Auto-refresh weather when Wi-Fi connects and internet validates (e.g. cold TV boot). */
@@ -338,6 +477,10 @@ class MainActivity : Activity() {
         if (app.packageName == lastLaunchPkg && now - lastLaunchAt < 500) return
         lastLaunchAt = now
         lastLaunchPkg = app.packageName
+        if (app.packageName == "ca.cleantvlauncher.weather") {
+            openWeatherDetails()
+            return
+        }
         try {
             val intent = if (app.packageName == "ca.cleantvlauncher.xbox-input") {
                 Intent(app.launch).apply {
@@ -368,7 +511,10 @@ class MainActivity : Activity() {
             this,
             app,
             onLaunch = { launchApp(app) },
-            onChanged = { loadDock(force = true) }
+            onChanged = {
+                loadDock(force = true)
+                loadBottomStrip(force = true)
+            }
         )
         return true
     }
@@ -380,6 +526,7 @@ class MainActivity : Activity() {
             .mapNotNull { dock.getChildAt(it) }
             .firstOrNull { view -> view.isFocusable && (view.tag as? AppEntry)?.packageName == restorePkg }
             ?: (0 until dock.childCount).mapNotNull { dock.getChildAt(it) }.firstOrNull { it.isFocusable }
+            ?: heroOpenBtn.takeIf { it.visibility == View.VISIBLE && it.isFocusable }
             ?: weatherWidget.takeIf { it.isFocusable }
             ?: return false
         return target.requestFocus()
@@ -475,6 +622,7 @@ class MainActivity : Activity() {
         applyClockAndDateOptions()
         applyHomeLayoutOptions()
         loadDock(force = false)
+        loadBottomStrip(force = false)
         loadWallpaperIfNeeded()
         refreshNowPlaying()
         WeatherCache.load(this)?.let { cached ->
@@ -616,13 +764,13 @@ class MainActivity : Activity() {
         when (presentation.level) {
             ConnectivityLevel.ONLINE -> {
                 networkSpeed.setTextColor(Color.rgb(220, 232, 245))
-                networkSpeed.background = CleanTVTheme.glassPanelDrawable(this, radiusDp = 14, focused = false)
+                networkSpeed.background = CleanTVTheme.navCapsuleDrawable(this, radiusDp = 12)
             }
             ConnectivityLevel.NO_INTERNET, ConnectivityLevel.OFFLINE -> {
                 networkSpeed.setTextColor(CleanTVTheme.statusWarnText)
                 networkSpeed.background = CleanTVTheme.glassPanelDrawable(
                     this,
-                    radiusDp = 14,
+                    radiusDp = 12,
                     focused = false,
                     accentOverride = CleanTVTheme.statusWarnStroke
                 )
@@ -633,17 +781,16 @@ class MainActivity : Activity() {
         lastNetworkSampleAt = now
     }
 
-    private fun formatRate(bytesPerSecond: Long): String = when {
-        bytesPerSecond >= 1_000_000L -> String.format(Locale.getDefault(), "%.1f MB/s", bytesPerSecond / 1_000_000.0)
-        bytesPerSecond >= 1_000L -> String.format(Locale.getDefault(), "%.0f KB/s", bytesPerSecond / 1_000.0)
-        else -> "$bytesPerSecond B/s"
-    }
-
     private fun applyWeatherToViews(weather: CachedWeather, stale: Boolean) {
         weatherIcon.text = weather.icon
         weatherTemp.text = weather.temperature
         weatherCondition.text = weather.condition
         weatherHighLow.text = if (stale) WeatherCache.staleLabel(weather.savedAt) else weather.highLow
+        latestWeatherTempDisplay = weather.temperature
+        dock.findViewWithTag<TextView>("weather_tile_sublabel")?.apply {
+            text = weather.temperature
+            visibility = View.VISIBLE
+        }
     }
 
     /** Fetch Brockville's current conditions and forecast from Environment and Climate Change Canada. */
@@ -710,61 +857,240 @@ class MainActivity : Activity() {
         content.post {
             val availableHeight = content.height
             if (availableHeight <= 0 || dockScroll.height <= 0) return@post
-            val params = dockScroll.layoutParams as? RelativeLayout.LayoutParams
-                ?: return@post
-            params.removeRule(RelativeLayout.ALIGN_PARENT_BOTTOM)
-            params.addRule(RelativeLayout.ALIGN_PARENT_TOP)
-            val dockPosition = when (getSharedPreferences(CleanTVTheme.PREFS_NAME, MODE_PRIVATE).getString("dock_position", "standard")) {
-                "high" -> 0.72f
-                "low" -> 0.87f
-                else -> 0.80f
+
+            val layoutMode = CleanTVTheme.homeLayoutMode(this)
+            val showStrip = CleanTVTheme.quickStripMode(this).shouldShow(layoutMode)
+            val heroStyle = CleanTVTheme.heroStyle(this)
+
+            val dockPosPref = getSharedPreferences(CleanTVTheme.PREFS_NAME, MODE_PRIVATE)
+                .getString("dock_position", "standard") ?: "standard"
+            val dockRatio = when {
+                layoutMode == HomeLayoutMode.BOTTOM_BAR && !showStrip -> when (dockPosPref) {
+                    "high" -> 0.66f
+                    "low" -> 0.76f
+                    else -> 0.72f
+                }
+                layoutMode == HomeLayoutMode.SIDE_RAIL -> when (dockPosPref) {
+                    "high" -> 0.50f
+                    "low" -> 0.58f
+                    else -> 0.54f
+                }
+                else -> 0.49f
             }
-            params.topMargin = (availableHeight * dockPosition - dockScroll.height / 2f)
-                .toInt().coerceAtLeast(dp(8))
-            params.bottomMargin = 0
-            dockScroll.layoutParams = params
+
+            val maxDockBottom = if (layoutMode == HomeLayoutMode.BOTTOM_BAR) {
+                availableHeight - dp(76) - if (showStrip) dp(126) else 0
+            } else {
+                availableHeight - dp(24) - if (showStrip) dp(126) else 0
+            }
+            val minDockTop = if (heroStyle == HeroStyle.EDITORIAL) dp(224) else dp(92)
+            val desiredTop = (availableHeight * dockRatio - dockScroll.height / 2f).toInt()
+            val clampedTop = desiredTop.coerceIn(minDockTop, (maxDockBottom - dockScroll.height).coerceAtLeast(minDockTop))
+
+            val dockParams = dockScroll.layoutParams as? RelativeLayout.LayoutParams
+            if (dockParams != null && dockParams.topMargin != clampedTop) {
+                dockParams.removeRule(RelativeLayout.ALIGN_PARENT_BOTTOM)
+                dockParams.addRule(RelativeLayout.ALIGN_PARENT_TOP)
+                dockParams.topMargin = clampedTop
+                dockParams.bottomMargin = 0
+                dockScroll.layoutParams = dockParams
+            }
+
+            if (heroStyle == HeroStyle.EDITORIAL) {
+                val editorialHeight = heroEditorialPanel.height.takeIf { it > 0 } ?: dp(124)
+                val topCeiling = if (layoutMode == HomeLayoutMode.SIDE_RAIL) dp(92) else dp(98)
+                val heroTop = (clampedTop - editorialHeight - dp(24)).coerceAtLeast(topCeiling)
+                val heroParams = heroEditorialPanel.layoutParams as? RelativeLayout.LayoutParams
+                if (heroParams != null && heroParams.topMargin != heroTop) {
+                    heroParams.topMargin = heroTop
+                    heroEditorialPanel.layoutParams = heroParams
+                }
+            }
         }
     }
 
-    /**
-     * (Re)builds the dock only when favourites, installed apps, or accent theme changed.
-     */
-    private fun loadDock(force: Boolean) {
-        val favourites = loadFavouritePackages(this)
-        val overrides = getSharedPreferences(CleanTVTheme.PREFS_NAME, MODE_PRIVATE)
-            .getString("app_category_overrides", "").orEmpty()
-        val stateKey = "${favourites.joinToString(",")}|${CleanTVTheme.accentKey(this)}|${AppDiscoveryManager.currentVersion()}|$overrides"
-        if (!force && stateKey == lastDockStateKey && dock.childCount > 0) {
-            (currentFocus?.tag as? AppEntry)?.let { updateHero(it) }
-            return
-        }
-        lastDockStateKey = stateKey
+    private fun navIconRes(tab: HomeNavTab): Int = when (tab) {
+        HomeNavTab.HOME -> R.drawable.ic_nav_home
+        HomeNavTab.LIVE_TV -> R.drawable.ic_nav_livetv
+        HomeNavTab.MOVIES -> R.drawable.ic_nav_movies
+        HomeNavTab.SERIES -> R.drawable.ic_nav_series
+        HomeNavTab.FAVOURITES -> R.drawable.ic_nav_favourites
+        HomeNavTab.APPS -> R.drawable.ic_nav_apps
+        HomeNavTab.CONTROL_CENTER, HomeNavTab.SETTINGS -> R.drawable.ic_settings_tile
+    }
 
-        val allApps = loadLaunchableApps(packageManager, packageName)
-        val apps = favourites.mapNotNull { pkg ->
-            allApps.find { it.packageName == pkg }
-        }
-        val tileDp = 82
-        dock.removeAllViews()
-        for (app in apps) {
-            dock.addView(makeDockTile(app, tileDp))
+    private fun renderNavigationMenus(force: Boolean) {
+        val layoutMode = CleanTVTheme.homeLayoutMode(this)
+        val accent = CleanTVTheme.accentColor(this)
+        val key = "${layoutMode.prefValue}|${activeNavTab.name}|$accent"
+        if (!force && key == lastNavStateKey) return
+        lastNavStateKey = key
+
+        val tabs = HomeNavigationPolicy.tabsFor(layoutMode)
+        if (activeNavTab !in tabs) {
+            activeNavTab = HomeNavTab.HOME
         }
 
-        if (apps.isNotEmpty()) {
-            dock.addView(View(this).apply {
-                setBackgroundColor(CleanTVTheme.dividerColor)
-                layoutParams = LinearLayout.LayoutParams(dp(1), dp(46)).apply {
-                    marginStart = dp(7)
-                    marginEnd = dp(7)
+        activeNavFocusId = View.NO_ID
+        sideNavRail.removeAllViews()
+        bottomNavRow.removeAllViews()
+
+        if (layoutMode == HomeLayoutMode.SIDE_RAIL) {
+            tabs.forEach { tab ->
+                val isSelected = tab == activeNavTab
+                val itemId = View.generateViewId()
+                if (isSelected || activeNavFocusId == View.NO_ID) {
+                    activeNavFocusId = itemId
                 }
-            })
-        }
+                val item = LinearLayout(this).apply {
+                    id = itemId
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    isFocusable = true
+                    isFocusableInTouchMode = true
+                    isClickable = true
+                    setPadding(dp(12), dp(9), dp(12), dp(9))
+                    background = CleanTVTheme.sideNavItemDrawable(this@MainActivity, focused = false, active = isSelected)
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { bottomMargin = dp(4) }
+                }
+                item.addView(ImageView(this).apply {
+                    setImageResource(navIconRes(tab))
+                    setColorFilter(if (isSelected) Color.WHITE else Color.rgb(206, 214, 226))
+                    layoutParams = LinearLayout.LayoutParams(dp(17), dp(17)).apply {
+                        marginEnd = dp(10)
+                    }
+                })
+                item.addView(TextView(this).apply {
+                    text = tab.label
+                    textSize = 12f
+                    typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+                    setTextColor(if (isSelected) Color.WHITE else Color.rgb(206, 214, 226))
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                })
+                item.setOnFocusChangeListener { view, focused ->
+                    view.background = CleanTVTheme.sideNavItemDrawable(this@MainActivity, focused = focused, active = tab == activeNavTab)
+                    CleanTVTheme.animateFocusScale(view, focused, focusScale = 1.04f, durationMs = 110L)
+                }
+                CleanTVTheme.wireConfirmAction(item) { handleNavTabSelection(tab) }
+                sideNavRail.addView(item)
+            }
+        } else {
+            tabs.forEachIndexed { index, tab ->
+                val isSelected = tab == activeNavTab
+                val itemId = View.generateViewId()
+                if (isSelected || activeNavFocusId == View.NO_ID) {
+                    activeNavFocusId = itemId
+                }
+                val item = LinearLayout(this).apply {
+                    id = itemId
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    isFocusable = true
+                    isFocusableInTouchMode = true
+                    isClickable = true
+                    setPadding(dp(14), dp(7), dp(14), dp(4))
+                    background = CleanTVTheme.sideNavItemDrawable(this@MainActivity, focused = false, active = false)
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.MATCH_PARENT
+                    ).apply {
+                        if (index > 0) marginStart = dp(4)
+                    }
+                }
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                row.addView(ImageView(this).apply {
+                    setImageResource(navIconRes(tab))
+                    setColorFilter(if (isSelected) Color.WHITE else Color.rgb(202, 212, 225))
+                    layoutParams = LinearLayout.LayoutParams(dp(15), dp(15)).apply {
+                        marginEnd = dp(7)
+                    }
+                })
+                row.addView(TextView(this).apply {
+                    text = tab.label
+                    textSize = 12f
+                    typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+                    setTextColor(if (isSelected) Color.WHITE else Color.rgb(202, 212, 225))
+                    maxLines = 1
+                })
+                item.addView(row)
 
-        val utilityApps = mutableListOf<AppEntry>()
-        getDrawable(R.drawable.ic_xbox_tile)?.let { xboxIcon ->
-            utilityApps.add(
+                val underline = View(this).apply {
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.RECTANGLE
+                        cornerRadius = dp(2).toFloat()
+                        setColor(accent)
+                    }
+                    visibility = if (isSelected) View.VISIBLE else View.INVISIBLE
+                    layoutParams = LinearLayout.LayoutParams(dp(34), dp(3)).apply {
+                        topMargin = dp(4)
+                    }
+                }
+                item.addView(underline)
+
+                item.setOnFocusChangeListener { view, focused ->
+                    view.background = CleanTVTheme.sideNavItemDrawable(this@MainActivity, focused = focused, active = false)
+                    CleanTVTheme.animateFocusScale(view, focused, focusScale = 1.06f, durationMs = 110L)
+                }
+                CleanTVTheme.wireConfirmAction(item) { handleNavTabSelection(tab) }
+                bottomNavRow.addView(item)
+            }
+        }
+        wireCrossSectionFocusLinks()
+    }
+
+    private fun handleNavTabSelection(tab: HomeNavTab) {
+        when (tab) {
+            HomeNavTab.APPS -> {
+                val now = SystemClock.uptimeMillis()
+                if (now - lastLaunchAt >= 450L) {
+                    lastLaunchAt = now
+                    startActivity(Intent(this, AppDrawerActivity::class.java))
+                }
+            }
+            HomeNavTab.CONTROL_CENTER -> {
+                val now = SystemClock.uptimeMillis()
+                if (now - lastLaunchAt >= 450L) {
+                    lastLaunchAt = now
+                    startActivity(Intent(this, ControlCenterActivity::class.java))
+                }
+            }
+            HomeNavTab.SETTINGS -> {
+                val now = SystemClock.uptimeMillis()
+                if (now - lastLaunchAt >= 450L) {
+                    lastLaunchAt = now
+                    startActivity(Intent(this, CleanTVSettingsActivity::class.java))
+                }
+            }
+            else -> {
+                if (activeNavTab != tab) {
+                    activeNavTab = tab
+                    lastFocusedDockPkg = null
+                    renderNavigationMenus(force = true)
+                    loadDock(force = true, focusDock = false)
+                    findViewById<View>(activeNavFocusId)?.let { tabView ->
+                        tabView.post { tabView.requestFocus() }
+                    }
+                } else {
+                    restoreDockFocus()
+                }
+            }
+        }
+    }
+
+    private fun buildUtilityTiles(layoutMode: HomeLayoutMode): List<AppEntry> {
+        val list = mutableListOf<AppEntry>()
+        val xboxIcon = getDrawable(R.drawable.ic_xbox_clean) ?: getDrawable(R.drawable.ic_xbox_tile)
+        if (xboxIcon != null) {
+            list.add(
                 AppEntry(
-                    "Xbox",
+                    "XBOX",
                     "ca.cleantvlauncher.xbox-input",
                     xboxIcon,
                     null,
@@ -776,21 +1102,21 @@ class MainActivity : Activity() {
                 )
             )
         }
-        getDrawable(R.drawable.ic_control_center)?.let { controlIcon ->
-            utilityApps.add(
+        getDrawable(R.drawable.ic_weather_tile)?.let { weatherIconDrawable ->
+            list.add(
                 AppEntry(
-                    "Control Center",
-                    "ca.cleantvlauncher.control-center",
-                    controlIcon,
+                    "Weather",
+                    "ca.cleantvlauncher.weather",
+                    weatherIconDrawable,
                     null,
-                    Intent(this, ControlCenterActivity::class.java)
+                    Intent(this, WeatherDetailsActivity::class.java)
                 )
             )
         }
-        getDrawable(R.drawable.ic_apps_grid)?.let { drawerIcon ->
-            utilityApps.add(
+        getDrawable(R.drawable.ic_nav_apps)?.let { drawerIcon ->
+            list.add(
                 AppEntry(
-                    "All Apps",
+                    "Apps",
                     "ca.cleantvlauncher.drawer",
                     drawerIcon,
                     null,
@@ -798,90 +1124,224 @@ class MainActivity : Activity() {
                 )
             )
         }
-        val settingsIcon: Drawable = getDrawable(R.drawable.ic_settings_tile)
-            ?: getDrawable(android.R.drawable.ic_menu_preferences)!!
-        utilityApps.add(
-            AppEntry(
-                "Settings",
-                "com.android.tv.settings",
-                settingsIcon,
-                null,
-                Intent(this, CleanTVSettingsActivity::class.java)
+        if (layoutMode == HomeLayoutMode.SIDE_RAIL) {
+            getDrawable(R.drawable.ic_control_center)?.let { controlIcon ->
+                list.add(
+                    AppEntry(
+                        "Controls",
+                        "ca.cleantvlauncher.control-center",
+                        controlIcon,
+                        null,
+                        Intent(this, ControlCenterActivity::class.java)
+                    )
+                )
+            }
+        } else {
+            val settingsIcon = getDrawable(R.drawable.ic_settings_tile)
+                ?: getDrawable(android.R.drawable.ic_menu_preferences)!!
+            list.add(
+                AppEntry(
+                    "Settings",
+                    "com.android.tv.settings",
+                    settingsIcon,
+                    null,
+                    Intent(this, CleanTVSettingsActivity::class.java)
+                )
             )
-        )
-        utilityApps.forEach { dock.addView(makeDockTile(it, tileDp)) }
+        }
+        return list
+    }
+
+    /**
+     * (Re)builds the dock only when favourites, tab filter, installed apps, or accent theme changed.
+     */
+    private fun loadDock(force: Boolean, focusDock: Boolean = true) {
+        val favourites = loadFavouritePackages(this)
+        val hidden = loadHiddenPackages(this)
+        val overrides = getSharedPreferences(CleanTVTheme.PREFS_NAME, MODE_PRIVATE)
+            .getString("app_category_overrides", "").orEmpty()
+        val layoutMode = CleanTVTheme.homeLayoutMode(this)
+        val stateKey = "${favourites.joinToString(",")}|${hidden.joinToString(",")}|${activeNavTab.name}|${layoutMode.prefValue}|${CleanTVTheme.accentKey(this)}|${AppDiscoveryManager.currentVersion()}|$overrides"
+        if (!force && stateKey == lastDockStateKey && dock.childCount > 0) {
+            (currentFocus?.tag as? AppEntry)?.let { updateHero(it) }
+            return
+        }
+        lastDockStateKey = stateKey
+
+        val allApps = loadLaunchableApps(packageManager, packageName).filter { it.packageName !in hidden }
+        val byPkg = allApps.associateBy { it.packageName }
+        val candidates = allApps.map { app ->
+            HomeTabFilterCandidate(app.packageName, app.label, AppCategoryClassifier.categoryFor(this, app))
+        }
+        val filtered = HomeNavigationPolicy.filterAppsForTab(activeNavTab, candidates, favourites)
+        val apps = filtered.mapNotNull { byPkg[it.packageName] }.toMutableList()
+        if (apps.isEmpty() && activeNavTab == HomeNavTab.HOME) {
+            apps.addAll(allApps.take(5))
+        }
+
+        val utilityApps = mutableListOf<AppEntry>()
+        when (activeNavTab) {
+            HomeNavTab.HOME -> utilityApps.addAll(buildUtilityTiles(layoutMode))
+            HomeNavTab.LIVE_TV -> {
+                buildUtilityTiles(layoutMode).firstOrNull { it.packageName == "ca.cleantvlauncher.xbox-input" }
+                    ?.let { utilityApps.add(it) }
+                getDrawable(R.drawable.ic_nav_apps)?.let { drawerIcon ->
+                    utilityApps.add(
+                        AppEntry("Apps", "ca.cleantvlauncher.drawer", drawerIcon, null, Intent(this, AppDrawerActivity::class.java))
+                    )
+                }
+            }
+            HomeNavTab.FAVOURITES -> {
+                val favEditIcon = getDrawable(R.drawable.ic_edit_favourites)
+                    ?: getDrawable(android.R.drawable.ic_menu_edit)!!
+                utilityApps.add(
+                    AppEntry("Edit", "ca.cleantvlauncher.favourites", favEditIcon, null, Intent(this, FavoritesActivity::class.java))
+                )
+            }
+            HomeNavTab.MOVIES, HomeNavTab.SERIES -> {
+                getDrawable(R.drawable.ic_nav_apps)?.let { drawerIcon ->
+                    utilityApps.add(
+                        AppEntry("All Apps", "ca.cleantvlauncher.drawer", drawerIcon, null, Intent(this, AppDrawerActivity::class.java))
+                    )
+                }
+            }
+            else -> utilityApps.addAll(buildUtilityTiles(layoutMode))
+        }
+
+        dock.removeAllViews()
+        firstDockFocusId = View.NO_ID
+        for ((idx, app) in apps.withIndex()) {
+            val tile = makeDockTile(app)
+            if (idx == 0) {
+                tile.id = View.generateViewId()
+                firstDockFocusId = tile.id
+            }
+            dock.addView(tile)
+        }
+
+        if (apps.isNotEmpty() && utilityApps.isNotEmpty()) {
+            dock.addView(View(this).apply {
+                setBackgroundColor(CleanTVTheme.dividerColor)
+                layoutParams = LinearLayout.LayoutParams(dp(1), dp(42)).apply {
+                    marginStart = dp(6)
+                    marginEnd = dp(6)
+                }
+            })
+        }
+
+        for ((idx, utilApp) in utilityApps.withIndex()) {
+            val tile = makeDockTile(utilApp)
+            if (apps.isEmpty() && idx == 0) {
+                tile.id = View.generateViewId()
+                firstDockFocusId = tile.id
+            }
+            dock.addView(tile)
+        }
 
         val dockEntries = apps + utilityApps
         val restorePkg = lastFocusedDockPkg
         val targetTile = (0 until dock.childCount)
             .mapNotNull { dock.getChildAt(it) }
             .firstOrNull { view -> (view.tag as? AppEntry)?.packageName == restorePkg }
-            ?: (0 until dock.childCount).map { dock.getChildAt(it) }.firstOrNull { it.isFocusable }
+            ?: (0 until dock.childCount).mapNotNull { dock.getChildAt(it) }.firstOrNull { it.isFocusable }
 
         val initialApp = (targetTile?.tag as? AppEntry) ?: dockEntries.firstOrNull()
         if (initialApp != null) {
             updateHero(initialApp)
         }
-        targetTile?.post { targetTile.requestFocus() }
+        wireCrossSectionFocusLinks()
+        if (focusDock && (currentFocus == null || activeNavTab == HomeNavTab.HOME)) {
+            targetTile?.post { targetTile.requestFocus() }
+        }
     }
 
-    private fun makeIndicatorDrawable(): GradientDrawable = GradientDrawable().apply {
-        shape = GradientDrawable.RECTANGLE
-        cornerRadius = dp(2).toFloat()
-        setColor(CleanTVTheme.accentColor(this@MainActivity))
-    }
-
-    /** One focusable dock tile with short-press launch and long-press / Menu quick actions. */
-    private fun makeDockTile(app: AppEntry, tileWidthDp: Int): View {
+    /** One wide focusable dock card supporting full-bleed TV banners, tinted icon cards, and green HDMI badges. */
+    private fun makeDockTile(app: AppEntry): View {
         val tile = LayoutInflater.from(this).inflate(R.layout.item_app, dock, false)
-        tile.background = CleanTVTheme.cardDrawable(this, focused = false, radiusDp = 14)
+        val bannerArt = tile.findViewById<ImageView>(R.id.app_banner_art)
+        val iconBlock = tile.findViewById<LinearLayout>(R.id.app_icon_block)
         val iconView = tile.findViewById<ImageView>(R.id.app_icon)
-        iconView.setImageDrawable(app.icon)
-        val iconSize = dp(38)
-        iconView.layoutParams = LinearLayout.LayoutParams(iconSize, iconSize)
         val labelView = tile.findViewById<TextView>(R.id.app_label)
-        labelView.text = app.label
-        labelView.typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
-        labelView.textSize = 10f
-        labelView.maxLines = 1
-        labelView.isSingleLine = true
-        labelView.ellipsize = android.text.TextUtils.TruncateAt.END
-        val indicator = tile.findViewById<View>(R.id.focus_indicator)
-        indicator.background = makeIndicatorDrawable()
-        indicator.visibility = View.INVISIBLE
+        val sublabelView = tile.findViewById<TextView>(R.id.app_sublabel)
+        val focusFrame = tile.findViewById<View>(R.id.focus_indicator)
+
+        val userApp = isRealUserApp(app)
+        val accent = CleanTVTheme.accentColor(this)
+        val hasRealBanner = userApp && app.banner != null
+
+        if (hasRealBanner) {
+            bannerArt.setImageDrawable(app.banner)
+            bannerArt.visibility = View.VISIBLE
+            iconBlock.visibility = View.GONE
+            tile.background = CleanTVTheme.cardDrawable(this, focused = false, radiusDp = 14)
+        } else {
+            bannerArt.visibility = View.GONE
+            iconBlock.visibility = View.VISIBLE
+            iconView.setImageDrawable(app.icon)
+            labelView.text = app.label
+            labelView.typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+            when (app.packageName) {
+                "ca.cleantvlauncher.xbox-input" -> {
+                    sublabelView.text = "HDMI 1"
+                    sublabelView.setTextColor(Color.rgb(56, 217, 108))
+                    sublabelView.visibility = View.VISIBLE
+                }
+                "ca.cleantvlauncher.weather" -> {
+                    sublabelView.tag = "weather_tile_sublabel"
+                    sublabelView.setTextColor(CleanTVTheme.textSecondary)
+                    val temp = latestWeatherTempDisplay
+                    if (!temp.isNullOrBlank()) {
+                        sublabelView.text = temp
+                        sublabelView.visibility = View.VISIBLE
+                    }
+                }
+            }
+            tile.background = if (userApp && CleanTVTheme.isDynamicGlowEnabled(this)) {
+                CleanTVArtwork.tintedIconCardDrawable(this, app.packageName, app.icon, radiusDp = 14, accentFallback = accent)
+            } else {
+                CleanTVTheme.cardDrawable(this, focused = false, radiusDp = 14)
+            }
+        }
+
+        focusFrame.background = CleanTVTheme.bannerFocusFrameDrawable(this, focused = false, radiusDp = 14)
+        CleanTVTheme.attachOutlineClip(tile, radiusDp = 14)
 
         tile.contentDescription = app.label
         tile.tag = app
         tile.isFocusable = true
         tile.isFocusableInTouchMode = true
-        CleanTVTheme.attachOutlineClip(tile, radiusDp = 14)
-        val params = LinearLayout.LayoutParams(dp(tileWidthDp), dp(tileWidthDp))
-        params.marginStart = dp(4)
-        params.marginEnd = dp(4)
+        val params = LinearLayout.LayoutParams(dp(114), dp(72)).apply {
+            marginStart = dp(5)
+            marginEnd = dp(5)
+        }
         tile.layoutParams = params
 
-        val canQuickMenu = isRealUserApp(app)
-
         tile.setOnClickListener { launchApp(app) }
-        if (canQuickMenu) {
+        if (userApp) {
             tile.setOnLongClickListener {
                 AppActionsDialog.show(
                     this@MainActivity,
                     app,
                     onLaunch = { launchApp(app) },
-                    onChanged = { loadDock(force = true) }
+                    onChanged = {
+                        loadDock(force = true)
+                        loadBottomStrip(force = true)
+                    }
                 )
                 true
             }
         }
         tile.setOnKeyListener { view, keyCode, event ->
-            if (canQuickMenu && CleanTVTheme.isQuickMenuKey(keyCode)) {
+            if (userApp && CleanTVTheme.isQuickMenuKey(keyCode)) {
                 if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
                     AppActionsDialog.show(
                         this@MainActivity,
                         app,
                         onLaunch = { launchApp(app) },
-                        onChanged = { loadDock(force = true) }
+                        onChanged = {
+                            loadDock(force = true)
+                            loadBottomStrip(force = true)
+                        }
                     )
                 }
                 return@setOnKeyListener true
@@ -907,19 +1367,18 @@ class MainActivity : Activity() {
             if (!hasFocus) {
                 v.isPressed = false
             }
-            CleanTVTheme.animateFocusScale(v, hasFocus, focusScale = 1.12f, durationMs = 170L)
-            v.elevation = if (hasFocus) dp(6).toFloat() else 0f
-            val dynamicAccent = if (hasFocus && canQuickMenu && CleanTVTheme.isDynamicGlowEnabled(this)) {
-                CleanTVArtwork.accentForApp(app.packageName, app.banner ?: app.icon, CleanTVTheme.accentColor(this))
+            CleanTVTheme.animateFocusScale(v, hasFocus, focusScale = 1.09f, durationMs = 150L)
+            v.elevation = if (hasFocus) dp(10).toFloat() else 0f
+            val dynamicAccent = if (hasFocus && userApp && CleanTVTheme.isDynamicGlowEnabled(this)) {
+                CleanTVArtwork.accentForApp(app.packageName, app.banner ?: app.icon, accent)
             } else null
-            v.background = CleanTVTheme.cardDrawable(this, hasFocus, radiusDp = 14, accentOverride = dynamicAccent)
-            indicator.visibility = if (hasFocus) View.VISIBLE else View.INVISIBLE
+            focusFrame.background = CleanTVTheme.bannerFocusFrameDrawable(
+                this,
+                focused = hasFocus,
+                radiusDp = 14,
+                accentOverride = dynamicAccent
+            )
             if (hasFocus) {
-                indicator.background = GradientDrawable().apply {
-                    shape = GradientDrawable.RECTANGLE
-                    cornerRadius = dp(2).toFloat()
-                    setColor(dynamicAccent ?: CleanTVTheme.accentColor(this@MainActivity))
-                }
                 lastFocusedDockPkg = app.packageName
                 updateHero(app)
             }
@@ -927,30 +1386,359 @@ class MainActivity : Activity() {
         return tile
     }
 
+    /** Optional Image-1 bottom quick-cards strip (Recent & Favourites + "+ Add to Favourites"). */
+    private fun loadBottomStrip(force: Boolean) {
+        val layoutMode = CleanTVTheme.homeLayoutMode(this)
+        val showStrip = CleanTVTheme.quickStripMode(this).shouldShow(layoutMode)
+        if (!showStrip) {
+            bottomStripRow.removeAllViews()
+            firstStripFocusId = View.NO_ID
+            lastStripStateKey = null
+            return
+        }
+
+        val recent = loadRecentPackages(this)
+        val favs = loadFavouritePackages(this)
+        val hidden = loadHiddenPackages(this)
+        val key = "${recent.joinToString(",")}|${favs.joinToString(",")}|${hidden.joinToString(",")}|${CleanTVTheme.accentKey(this)}|${AppDiscoveryManager.currentVersion()}"
+        if (!force && key == lastStripStateKey && bottomStripRow.childCount > 0) return
+        lastStripStateKey = key
+
+        val allApps = loadLaunchableApps(packageManager, packageName).filter { it.packageName !in hidden }
+        val byPkg = allApps.associateBy { it.packageName }
+        val orderedPkgs = (recent + favs).distinct()
+        val cards = orderedPkgs.mapNotNull { byPkg[it] }.take(8)
+
+        bottomStripRow.removeAllViews()
+        firstStripFocusId = View.NO_ID
+
+        cards.forEachIndexed { idx, app ->
+            val card = makeQuickStripCard(app)
+            if (idx == 0) {
+                card.id = View.generateViewId()
+                firstStripFocusId = card.id
+            }
+            bottomStripRow.addView(card)
+        }
+
+        val addFavCard = makeAddFavouritesCard()
+        if (cards.isEmpty()) {
+            addFavCard.id = View.generateViewId()
+            firstStripFocusId = addFavCard.id
+        }
+        bottomStripRow.addView(addFavCard)
+        wireCrossSectionFocusLinks()
+    }
+
+    private fun makeQuickStripCard(app: AppEntry): View {
+        val accent = CleanTVTheme.accentColor(this)
+        val card = FrameLayout(this).apply {
+            isFocusable = true
+            isFocusableInTouchMode = true
+            isClickable = true
+            tag = app
+            contentDescription = app.label
+            clipChildren = false
+            clipToPadding = false
+            background = if (CleanTVTheme.isDynamicGlowEnabled(this@MainActivity)) {
+                CleanTVArtwork.tintedIconCardDrawable(
+                    this@MainActivity,
+                    app.packageName,
+                    app.banner ?: app.icon,
+                    radiusDp = 12,
+                    accentFallback = accent
+                )
+            } else {
+                CleanTVTheme.cardDrawable(this@MainActivity, focused = false, radiusDp = 12)
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(154), dp(80)).apply {
+                marginEnd = dp(10)
+            }
+        }
+        CleanTVTheme.attachOutlineClip(card, radiusDp = 12)
+
+        if (app.banner != null) {
+            card.addView(ImageView(this).apply {
+                setImageDrawable(app.banner)
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                layoutParams = FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                )
+            })
+        } else {
+            card.addView(ImageView(this).apply {
+                setImageDrawable(app.icon)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                layoutParams = FrameLayout.LayoutParams(dp(34), dp(34), Gravity.CENTER).apply {
+                    bottomMargin = dp(8)
+                }
+            })
+        }
+
+        card.addView(View(this).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.TRANSPARENT, Color.argb(208, 9, 11, 16))
+            )
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                dp(42),
+                Gravity.BOTTOM
+            )
+        })
+
+        val labelRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), 0, dp(10), dp(7))
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM
+            )
+        }
+        labelRow.addView(TextView(this).apply {
+            text = app.label
+            textSize = 11f
+            typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        labelRow.addView(TextView(this).apply {
+            text = "▶"
+            textSize = 9f
+            setTextColor(Color.argb(220, 255, 255, 255))
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.argb(120, 255, 255, 255))
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(18), dp(18)).apply {
+                marginStart = dp(6)
+            }
+        })
+        card.addView(labelRow)
+
+        val focusBorder = View(this).apply {
+            background = CleanTVTheme.bannerFocusFrameDrawable(this@MainActivity, focused = false, radiusDp = 12)
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        }
+        card.addView(focusBorder)
+
+        card.setOnFocusChangeListener { v, hasFocus ->
+            CleanTVTheme.animateFocusScale(v, hasFocus, focusScale = 1.07f, durationMs = 140L)
+            v.elevation = if (hasFocus) dp(8).toFloat() else 0f
+            val dynamicAccent = if (hasFocus && CleanTVTheme.isDynamicGlowEnabled(this)) {
+                CleanTVArtwork.accentForApp(app.packageName, app.banner ?: app.icon, accent)
+            } else null
+            focusBorder.background = CleanTVTheme.bannerFocusFrameDrawable(
+                this@MainActivity,
+                focused = hasFocus,
+                radiusDp = 12,
+                accentOverride = dynamicAccent
+            )
+            if (hasFocus) {
+                updateHero(app)
+            }
+        }
+        card.setOnLongClickListener {
+            AppActionsDialog.show(
+                this@MainActivity,
+                app,
+                onLaunch = { launchApp(app) },
+                onChanged = {
+                    loadDock(force = true)
+                    loadBottomStrip(force = true)
+                }
+            )
+            true
+        }
+        card.setOnKeyListener { view, keyCode, event ->
+            if (CleanTVTheme.isQuickMenuKey(keyCode)) {
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                    AppActionsDialog.show(
+                        this@MainActivity,
+                        app,
+                        onLaunch = { launchApp(app) },
+                        onChanged = {
+                            loadDock(force = true)
+                            loadBottomStrip(force = true)
+                        }
+                    )
+                }
+                return@setOnKeyListener true
+            }
+            if (CleanTVTheme.isConfirmKey(keyCode)) {
+                when (event.action) {
+                    KeyEvent.ACTION_DOWN -> {
+                        if (event.repeatCount == 0) {
+                            view.isPressed = true
+                            launchApp(app)
+                        }
+                        return@setOnKeyListener true
+                    }
+                    KeyEvent.ACTION_UP -> {
+                        view.isPressed = false
+                        return@setOnKeyListener true
+                    }
+                }
+            }
+            false
+        }
+        card.setOnClickListener { launchApp(app) }
+        return card
+    }
+
+    private fun makeAddFavouritesCard(): View {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            isFocusable = true
+            isFocusableInTouchMode = true
+            isClickable = true
+            background = CleanTVTheme.cardDrawable(this@MainActivity, focused = false, radiusDp = 12)
+            layoutParams = LinearLayout.LayoutParams(dp(154), dp(80))
+        }
+        card.addView(TextView(this).apply {
+            text = "+"
+            textSize = 22f
+            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+            setTextColor(CleanTVTheme.textSecondary)
+            includeFontPadding = false
+        })
+        card.addView(TextView(this).apply {
+            text = "Add to Favourites"
+            textSize = 11f
+            typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+            setTextColor(CleanTVTheme.textSecondary)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(2) }
+        })
+        card.setOnFocusChangeListener { v, hasFocus ->
+            v.background = CleanTVTheme.cardDrawable(this@MainActivity, focused = hasFocus, radiusDp = 12)
+            CleanTVTheme.animateFocusScale(v, hasFocus, focusScale = 1.07f, durationMs = 140L)
+            v.elevation = if (hasFocus) dp(8).toFloat() else 0f
+        }
+        CleanTVTheme.wireConfirmAction(card) {
+            val now = SystemClock.uptimeMillis()
+            if (now - lastLaunchAt >= 450L) {
+                lastLaunchAt = now
+                startActivity(Intent(this, FavoritesActivity::class.java))
+            }
+        }
+        return card
+    }
+
+    /** Explicitly connect D-pad neighbors across Editorial Hero, Dock, Strip, Bottom Nav, and Side Rail. */
+    private fun wireCrossSectionFocusLinks() {
+        val layoutMode = CleanTVTheme.homeLayoutMode(this)
+        val heroStyle = CleanTVTheme.heroStyle(this)
+        val stripVisible = bottomStripSection.visibility == View.VISIBLE
+
+        val upFromDockId = when (heroStyle) {
+            HeroStyle.EDITORIAL -> R.id.hero_open_btn
+            else -> R.id.weather_widget
+        }
+        val downFromDockId = when {
+            stripVisible && firstStripFocusId != View.NO_ID -> firstStripFocusId
+            layoutMode == HomeLayoutMode.BOTTOM_BAR && activeNavFocusId != View.NO_ID -> activeNavFocusId
+            else -> View.NO_ID
+        }
+
+        heroOpenBtn.nextFocusDownId = firstDockFocusId.takeIf { it != View.NO_ID } ?: R.id.dock_scroll
+        heroOpenBtn.nextFocusUpId = R.id.weather_widget
+        heroOpenBtn.nextFocusLeftId = if (layoutMode == HomeLayoutMode.SIDE_RAIL && activeNavFocusId != View.NO_ID) {
+            activeNavFocusId
+        } else {
+            R.id.hero_open_btn
+        }
+
+        val dockFocusViews = (0 until dock.childCount).mapNotNull { dock.getChildAt(it) }.filter { it.isFocusable }
+        dockFocusViews.forEachIndexed { index, view ->
+            view.nextFocusUpId = upFromDockId
+            if (downFromDockId != View.NO_ID) {
+                view.nextFocusDownId = downFromDockId
+            }
+            if (index == 0 && layoutMode == HomeLayoutMode.SIDE_RAIL && activeNavFocusId != View.NO_ID) {
+                view.nextFocusLeftId = activeNavFocusId
+            }
+        }
+
+        val stripFocusViews = (0 until bottomStripRow.childCount).mapNotNull { bottomStripRow.getChildAt(it) }.filter { it.isFocusable }
+        stripFocusViews.forEachIndexed { index, view ->
+            view.nextFocusUpId = firstDockFocusId.takeIf { it != View.NO_ID } ?: R.id.dock_scroll
+            if (layoutMode == HomeLayoutMode.BOTTOM_BAR && activeNavFocusId != View.NO_ID) {
+                view.nextFocusDownId = activeNavFocusId
+            }
+            if (index == 0 && layoutMode == HomeLayoutMode.SIDE_RAIL && activeNavFocusId != View.NO_ID) {
+                view.nextFocusLeftId = activeNavFocusId
+            }
+        }
+
+        for (i in 0 until bottomNavRow.childCount) {
+            bottomNavRow.getChildAt(i).nextFocusUpId = when {
+                stripVisible && firstStripFocusId != View.NO_ID -> firstStripFocusId
+                firstDockFocusId != View.NO_ID -> firstDockFocusId
+                else -> R.id.dock_scroll
+            }
+        }
+
+        for (i in 0 until sideNavRail.childCount) {
+            sideNavRail.getChildAt(i).nextFocusRightId =
+                firstDockFocusId.takeIf { it != View.NO_ID } ?: R.id.hero_open_btn
+        }
+    }
+
     private fun updateHero(app: AppEntry) {
+        currentHeroApp = app
         val artwork = app.banner ?: app.icon
+        val favourites = loadFavouritePackages(this).toSet()
+        val category = AppCategoryClassifier.categoryFor(this, app)
+        val (kickerText, subtitleText) = HomeNavigationPolicy.heroKickerAndSubtitle(
+            packageName = app.packageName,
+            label = app.label,
+            category = category,
+            isPinned = app.packageName in favourites
+        )
+
+        heroEditorialKicker.text = kickerText
+        heroEditorialTitle.text = app.label
+        heroEditorialSubtitle.text = subtitleText
+
         heroBanner.setImageDrawable(artwork)
         heroLabel.text = app.label
-        val kind = when (app.packageName) {
-            "ca.cleantvlauncher.xbox-input",
-            "ca.cleantvlauncher.control-center",
-            "ca.cleantvlauncher.drawer",
-            "com.android.tv.settings" -> "QUICK ACTION"
-            else -> AppCategoryClassifier.categoryFor(this, app).name
-        }
-        heroKicker.text = "NOW SELECTED  ·  $kind"
+        heroKicker.text = "$kickerText  ·  $subtitleText"
+
         if (CleanTVTheme.isDynamicGlowEnabled(this)) {
             val sampled = CleanTVArtwork.accentForApp(app.packageName, artwork, CleanTVTheme.accentColor(this))
             lastHeroAccentColor = sampled
+
+            heroEditorialBar.setBackgroundColor(sampled)
+            heroEditorialKicker.setTextColor(sampled)
+            heroOpenBtn.background = CleanTVTheme.heroOpenPillDrawable(
+                this,
+                focused = heroOpenBtn.hasFocus(),
+                accentOverride = sampled
+            )
+
             heroCard.background = CleanTVTheme.glassPanelDrawable(this, radiusDp = 22, focused = false, accentOverride = sampled)
             heroKicker.setTextColor(sampled)
             heroDot.background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(sampled)
             }
+
             val ambientBitmap = if (isRealUserApp(app)) CleanTVArtwork.heroBackdropBitmap(app.packageName, artwork) else null
             if (ambientBitmap != null) {
-                heroAmbientView.alpha = if (wallpaperView.visibility == View.VISIBLE) 0.42f else 0.30f
+                heroAmbientView.alpha = if (wallpaperView.visibility == View.VISIBLE) 0.36f else 0.28f
                 heroAmbientView.setImageBitmap(ambientBitmap)
                 heroAmbientView.visibility = View.VISIBLE
             } else {
@@ -960,6 +1748,14 @@ class MainActivity : Activity() {
         } else {
             lastHeroAccentColor = null
             val accent = CleanTVTheme.accentColor(this)
+            heroEditorialBar.setBackgroundColor(accent)
+            heroEditorialKicker.setTextColor(accent)
+            heroOpenBtn.background = CleanTVTheme.heroOpenPillDrawable(
+                this,
+                focused = heroOpenBtn.hasFocus(),
+                accentOverride = null
+            )
+
             heroCard.background = CleanTVTheme.glassPanelDrawable(this, radiusDp = 22, focused = false)
             heroKicker.setTextColor(accent)
             heroDot.background = GradientDrawable().apply {
@@ -1046,7 +1842,6 @@ class MainActivity : Activity() {
         }
 
         if (storagePerm) {
-            // Android 11 Scoped Storage: prefer MediaStore lookup for cleantv-wallpaper.*
             findMediaStoreWallpaper()?.let { uri ->
                 try {
                     decodeWallpaper(uri)?.let { return it }
@@ -1167,9 +1962,14 @@ class MainActivity : Activity() {
         }
     }
 
-    @Deprecated("Home screen ignores Back")
+    @Deprecated("Home screen ignores Back unless returning from a filtered tab")
     override fun onBackPressed() {
-        // Home screen: Back does nothing.
+        if (activeNavTab != HomeNavTab.HOME) {
+            activeNavTab = HomeNavTab.HOME
+            lastFocusedDockPkg = null
+            renderNavigationMenus(force = true)
+            loadDock(force = true)
+        }
     }
 }
 
