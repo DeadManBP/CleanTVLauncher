@@ -116,7 +116,7 @@ object AppUpdateManager {
         if (!downloadUrl.startsWith("https://")) return null
 
         val versionCode = extractVersionCode(tag, body) ?: return null
-        val notes = body.trim().ifBlank { "Automated CleanTV 2.0 release ($tag)." }
+        val notes = body.trim().ifBlank { "Automated CleanTV 3.0 release ($tag)." }
         return ReleaseInfo(
             tagName = tag,
             title = title,
@@ -142,11 +142,11 @@ object AppUpdateManager {
                 continue
             }
             val lower = name.lowercase()
-            if (isDevFlavor && (lower.contains("2.0") || lower.contains("app2")) &&
+            if (isDevFlavor && (lower.contains("3.0") || lower.contains("2.0") || lower.contains("app2")) &&
                 (lower.contains("dev") || lower.contains("debug"))
             ) {
                 if (fallback == null) fallback = asset
-            } else if (!isDevFlavor && (lower.contains("2.0") || lower.contains("app2")) &&
+            } else if (!isDevFlavor && (lower.contains("3.0") || lower.contains("2.0") || lower.contains("app2")) &&
                 lower.contains("release") && !lower.contains("dev") && !lower.contains("debug")
             ) {
                 if (fallback == null) fallback = asset
@@ -158,7 +158,11 @@ object AppUpdateManager {
     internal fun extractVersionCode(tag: String, body: String): Long? {
         Regex("versionCode\\s*[:=]?\\s*(\\d+)", RegexOption.IGNORE_CASE)
             .find(body)?.groupValues?.get(1)?.toLongOrNull()?.let { return it }
-        if (tag.startsWith("v2", ignoreCase = true) || tag.contains("2.0", ignoreCase = true)) {
+        if (tag.startsWith("v3", ignoreCase = true) ||
+            tag.contains("3.0", ignoreCase = true) ||
+            tag.startsWith("v2", ignoreCase = true) ||
+            tag.contains("2.0", ignoreCase = true)
+        ) {
             Regex("(\\d+)\\s*$").find(tag)?.groupValues?.get(1)?.toLongOrNull()?.let { return it }
         }
         return null
@@ -188,7 +192,7 @@ object AppUpdateManager {
                     instanceFollowRedirects = false
                     connectTimeout = 15000
                     readTimeout = 30000
-                    setRequestProperty("User-Agent", "CleanTVLauncher/2.1 (Android TV)")
+                    setRequestProperty("User-Agent", "CleanTVLauncher/3.0 (Android TV)")
                     setRequestProperty("Accept", "application/octet-stream")
                 }
                 val code = conn.responseCode
@@ -308,7 +312,7 @@ object AppUpdateManager {
             connectTimeout = 12000
             readTimeout = 12000
             setRequestProperty("Accept", "application/vnd.github+json")
-            setRequestProperty("User-Agent", "CleanTVLauncher/2.1 (Android TV)")
+            setRequestProperty("User-Agent", "CleanTVLauncher/3.0 (Android TV)")
         }
         return try {
             val code = conn.responseCode

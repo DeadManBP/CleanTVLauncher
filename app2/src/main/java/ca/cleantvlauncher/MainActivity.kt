@@ -63,12 +63,12 @@ class MainActivity : Activity() {
     private lateinit var homeRoot: RelativeLayout
     private lateinit var dock: LinearLayout
     private lateinit var dockScroll: HorizontalScrollView
+    private lateinit var headerLeftStack: LinearLayout
     private lateinit var brandLogo: LinearLayout
     private lateinit var brandClean: TextView
     private lateinit var brandTv: TextView
     private lateinit var brandSub: TextView
     private lateinit var clockBlock: LinearLayout
-    private lateinit var clockWeatherDivider: View
     private lateinit var clock: TextView
     private lateinit var dateView: TextView
     private lateinit var editorialScrim: View
@@ -174,10 +174,18 @@ class MainActivity : Activity() {
         val now = Date()
         val showClock = prefs.getBoolean("show_clock", true)
         val showDate = prefs.getBoolean("show_date", true)
+        val showBrand = CleanTVTheme.isBrandLogoVisible(this)
         clock.visibility = if (showClock) View.VISIBLE else View.GONE
         dateView.visibility = if (showDate) View.VISIBLE else View.GONE
         clockBlock.visibility = if (showClock || showDate) View.VISIBLE else View.GONE
-        clockWeatherDivider.visibility = if (showClock || showDate) View.VISIBLE else View.GONE
+        (clockBlock.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
+            val targetTopMargin = if (showBrand) dp(8) else 0
+            if (lp.topMargin != targetTopMargin) {
+                lp.topMargin = targetTopMargin
+                clockBlock.layoutParams = lp
+            }
+        }
+        headerLeftStack.visibility = if (showBrand || showClock || showDate) View.VISIBLE else View.GONE
 
         val timePattern = if (prefs.getString("clock_format", "12h") == "24h") "HH:mm" else "h:mm a"
         val datePattern = when (prefs.getString("date_format", "full")) {
@@ -188,9 +196,9 @@ class MainActivity : Activity() {
         clock.text = SimpleDateFormat(timePattern, Locale.getDefault()).format(now)
         dateView.text = SimpleDateFormat(datePattern, Locale.getDefault()).format(now)
         val clockSize = when (prefs.getString("clock_size", "standard")) {
-            "compact" -> 22f
-            "large" -> 31f
-            else -> 26f
+            "compact" -> 21f
+            "large" -> 29f
+            else -> 25f
         }
         val dateSize = when (prefs.getString("clock_size", "standard")) {
             "compact" -> 11f
@@ -204,8 +212,10 @@ class MainActivity : Activity() {
     private fun applyThemeSurfaces() {
         val accent = CleanTVTheme.accentColor(this)
         val heroAccent = if (CleanTVTheme.isDynamicGlowEnabled(this)) lastHeroAccentColor else null
+        val showBrand = CleanTVTheme.isBrandLogoVisible(this)
 
-        brandLogo.visibility = if (CleanTVTheme.isBrandLogoVisible(this)) View.VISIBLE else View.GONE
+        brandLogo.visibility = if (showBrand) View.VISIBLE else View.GONE
+        headerLeftStack.visibility = if (showBrand || clockBlock.visibility == View.VISIBLE) View.VISIBLE else View.GONE
         brandTv.setTextColor(accent)
         brandTv.setShadowLayer(dp(8).toFloat(), 0f, 0f, ArtworkColorSampler.withAlpha(accent, 155))
 
@@ -276,7 +286,7 @@ class MainActivity : Activity() {
             height = dp(heightDp - 78)
         }
 
-        val contentStartDp = if (layoutMode == HomeLayoutMode.SIDE_RAIL) 198 else 42
+        val contentStartDp = if (layoutMode == HomeLayoutMode.SIDE_RAIL) 198 else 46
         heroEditorialPanel.layoutParams = (heroEditorialPanel.layoutParams as RelativeLayout.LayoutParams).apply {
             marginStart = dp(contentStartDp)
             marginEnd = dp(32)
@@ -290,8 +300,8 @@ class MainActivity : Activity() {
             } else {
                 removeRule(RelativeLayout.ALIGN_PARENT_START)
                 addRule(RelativeLayout.CENTER_HORIZONTAL)
-                marginStart = dp(32)
-                marginEnd = dp(32)
+                marginStart = dp(24)
+                marginEnd = dp(24)
             }
         }
         bottomStripSection.layoutParams = (bottomStripSection.layoutParams as RelativeLayout.LayoutParams).apply {
@@ -313,12 +323,12 @@ class MainActivity : Activity() {
         homeRoot = findViewById(R.id.home_root)
         dock = findViewById(R.id.app_dock)
         dockScroll = findViewById(R.id.dock_scroll)
+        headerLeftStack = findViewById(R.id.header_left_stack)
         brandLogo = findViewById(R.id.brand_logo)
         brandClean = findViewById(R.id.brand_clean)
         brandTv = findViewById(R.id.brand_tv)
         brandSub = findViewById(R.id.brand_sub)
         clockBlock = findViewById(R.id.clock_block)
-        clockWeatherDivider = findViewById(R.id.clock_weather_divider)
         clock = findViewById(R.id.clock)
         dateView = findViewById(R.id.date)
         editorialScrim = findViewById(R.id.editorial_scrim)
@@ -575,6 +585,14 @@ class MainActivity : Activity() {
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (CleanTVTheme.isQuickMenuKey(keyCode) && event?.repeatCount == 0) {
             if (openQuickActionsForFocusedTile()) return true
+            if (keyCode == KeyEvent.KEYCODE_MENU) {
+                try {
+                    startActivity(Intent(this, ControlCenterActivity::class.java))
+                    return true
+                } catch (_: Exception) {
+                    // Keep home active if Control Center cannot start.
+                }
+            }
         }
         if (CleanTVTheme.isConfirmKey(keyCode)) {
             val focused = currentFocus
@@ -807,7 +825,7 @@ class MainActivity : Activity() {
                     connectTimeout = 10000
                     readTimeout = 10000
                     setRequestProperty("Accept", "text/html")
-                    setRequestProperty("User-Agent", "CleanTVLauncher/2.1 (Android TV)")
+                    setRequestProperty("User-Agent", "CleanTVLauncher/3.0 (Android TV)")
                 }
                 val html = connection.inputStream.bufferedReader().use { it.readText() }
                 val report = EcccWeatherParser.parseLocationPage(html)
@@ -898,8 +916,21 @@ class MainActivity : Activity() {
 
             if (heroStyle == HeroStyle.EDITORIAL) {
                 val editorialHeight = heroEditorialPanel.height.takeIf { it > 0 } ?: dp(124)
-                val topCeiling = if (layoutMode == HomeLayoutMode.SIDE_RAIL) dp(92) else dp(98)
-                val heroTop = (clampedTop - editorialHeight - dp(24)).coerceAtLeast(topCeiling)
+                val headerBottomClearance = if (
+                    layoutMode == HomeLayoutMode.BOTTOM_BAR &&
+                    headerLeftStack.visibility == View.VISIBLE &&
+                    headerLeftStack.bottom > 0
+                ) {
+                    headerLeftStack.bottom + dp(12)
+                } else {
+                    dp(122)
+                }
+                val topCeiling = if (layoutMode == HomeLayoutMode.SIDE_RAIL) {
+                    dp(108)
+                } else {
+                    headerBottomClearance.coerceAtLeast(dp(116))
+                }
+                val heroTop = (clampedTop - editorialHeight - dp(22)).coerceAtLeast(topCeiling)
                 val heroParams = heroEditorialPanel.layoutParams as? RelativeLayout.LayoutParams
                 if (heroParams != null && heroParams.topMargin != heroTop) {
                     heroParams.topMargin = heroTop
@@ -1012,14 +1043,27 @@ class MainActivity : Activity() {
                         marginEnd = dp(7)
                     }
                 })
-                row.addView(TextView(this).apply {
-                    text = tab.label
-                    textSize = 12f
-                    typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
-                    setTextColor(if (isSelected) Color.WHITE else Color.rgb(202, 212, 225))
-                    maxLines = 1
-                })
-                item.addView(row)
+                row.addView(
+                    TextView(this).apply {
+                        text = tab.label
+                        textSize = 12f
+                        typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+                        setTextColor(if (isSelected) Color.WHITE else Color.rgb(202, 212, 225))
+                        maxLines = 1
+                        isSingleLine = true
+                    },
+                    LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    )
+                )
+                item.addView(
+                    row,
+                    LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    )
+                )
 
                 val underline = View(this).apply {
                     background = GradientDrawable().apply {
@@ -1310,9 +1354,9 @@ class MainActivity : Activity() {
         tile.tag = app
         tile.isFocusable = true
         tile.isFocusableInTouchMode = true
-        val params = LinearLayout.LayoutParams(dp(114), dp(72)).apply {
-            marginStart = dp(5)
-            marginEnd = dp(5)
+        val params = LinearLayout.LayoutParams(dp(98), dp(66)).apply {
+            marginStart = dp(4)
+            marginEnd = dp(4)
         }
         tile.layoutParams = params
 
@@ -1709,9 +1753,21 @@ class MainActivity : Activity() {
             isPinned = app.packageName in favourites
         )
 
+        val liveSubtitle = if (app.packageName == "ca.cleantvlauncher.weather") {
+            val temp = latestWeatherTempDisplay
+            val cond = weatherCondition.text?.toString()?.trim().orEmpty()
+            val detail = weatherHighLow.text?.toString()?.trim().orEmpty()
+            if (!temp.isNullOrBlank() && cond.isNotEmpty()) {
+                listOf(temp, cond, detail).filter { it.isNotEmpty() }.joinToString("  •  ")
+            } else {
+                subtitleText
+            }
+        } else {
+            subtitleText
+        }
         heroEditorialKicker.text = kickerText
         heroEditorialTitle.text = app.label
-        heroEditorialSubtitle.text = subtitleText
+        heroEditorialSubtitle.text = liveSubtitle
 
         heroBanner.setImageDrawable(artwork)
         heroLabel.text = app.label

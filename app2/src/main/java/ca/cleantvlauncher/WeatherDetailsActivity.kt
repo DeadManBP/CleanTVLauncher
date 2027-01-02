@@ -233,7 +233,7 @@ class WeatherDetailsActivity : Activity() {
             requestMethod = "GET"
             connectTimeout = 12000
             readTimeout = 12000
-            setRequestProperty("User-Agent", "CleanTVLauncher/2.1 (Android TV)")
+            setRequestProperty("User-Agent", "CleanTVLauncher/3.0 (Android TV)")
             setRequestProperty("Accept", "text/html")
         }
         return try { connection.inputStream.bufferedReader().use { it.readText() } }

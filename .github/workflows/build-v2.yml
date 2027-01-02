@@ -1,4 +1,4 @@
-name: CleanTV 2.0 Build
+name: CleanTV 3.0 Build
 
 on:
   push:
@@ -61,13 +61,13 @@ jobs:
       - name: Run unit tests and Android lint
         env:
           CLEANTV_VERSION_CODE: ${{ github.run_number }}
-          CLEANTV_VERSION_NAME: 2.1.${{ github.run_number }}
+          CLEANTV_VERSION_NAME: 3.0.${{ github.run_number }}
         run: gradle :app2:testDebugUnitTest :app2:lintDebug :app2:lintRelease --no-daemon
 
       - name: Build signed development and release APKs
         env:
           CLEANTV_VERSION_CODE: ${{ github.run_number }}
-          CLEANTV_VERSION_NAME: 2.1.${{ github.run_number }}
+          CLEANTV_VERSION_NAME: 3.0.${{ github.run_number }}
           CLEANTV_KEYSTORE_PASSWORD: ${{ secrets.CLEANTV_KEYSTORE_PASSWORD }}
           CLEANTV_KEY_ALIAS: ${{ secrets.CLEANTV_KEY_ALIAS }}
           CLEANTV_KEY_PASSWORD: ${{ secrets.CLEANTV_KEY_PASSWORD }}
@@ -109,14 +109,14 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Publish CleanTV 2.0 GitHub Release
+      - name: Publish CleanTV 3.0 GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.1.${{ github.run_number }}
+          tag_name: v3.0.${{ github.run_number }}
           target_commitish: ${{ github.sha }}
-          name: Clean TV 2.0 Build ${{ github.run_number }}
+          name: Clean TV 3.0 Build ${{ github.run_number }}
           body: |
-            Automated CleanTV 2.0 signed build (versionCode ${{ github.run_number }}, versionName 2.1.${{ github.run_number }}, commit ${{ github.sha }}).
+            Automated CleanTV 3.0 signed build (versionCode ${{ github.run_number }}, versionName 3.0.${{ github.run_number }}, commit ${{ github.sha }}).
 
             - `CleanTV-2.0-dev-signed.apk` — Development channel (`ca.cleantvlauncher2.dev`)
             - `CleanTV-2.0-release-signed.apk` — Release channel (`ca.cleantvlauncher2`)
